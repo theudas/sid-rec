@@ -76,6 +76,7 @@
 | D07 | 2026-12-08 | SFT 用 HF Trainer 自写 prompt-mask loss；GRPO 用 TRL GRPOTrainer | 透明可控、单卡友好、本地 tiny 模型可冒烟 | verl（重量级、多进程，本地冒烟困难）；LLaMA-Factory（黑盒 YAML，面试叙事弱） |
 | D08 | 2026-12-08 | 编码层双 backend（vllm=远程 / transformers=本地） | 本地无 CUDA 跑不了 vLLM，但接口必须一致以便无缝切换 | 只写 vLLM（本地无法冒烟） |
 | D09 | 2026-12-08 | RecBole 用独立 venv | 依赖与主环境（新 transformers）易冲突 | 同环境安装（版本地狱风险） |
+| D10 | 2026-12-08 | 包管理：uv + 清华镜像（uv.toml 已提交）；本机注意绕过系统代理（NO_PROXY='*'） | 本机 PyPI 直连超时、uv 走 macOS 系统代理（localhost:7897）下载大文件极慢；镜像直连 0.4s 可用。后续 uv 命令一律带 NO_PROXY='*' 前缀 | pypi.org 直连；走系统代理 |
 
 ---
 

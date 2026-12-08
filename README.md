@@ -15,10 +15,13 @@
 ## 快速开始（本地冒烟）
 
 ```bash
-uv sync                     # 主环境（本地 CPU 可跑）
+uv sync                     # 主环境（本地 CPU 可跑；国内网络已配清华镜像见 uv.toml）
 uv run pytest               # 单元测试
 uv run python -m scripts.local.mini_e2e   # mini 端到端冒烟流水线（CPU <10min）
 ```
+
+> 网络备注：若本机开了系统代理（如 Clash），uv 下载大文件可能极慢，加前缀 `NO_PROXY='*' uv sync`。
+> huggingface.co 直连被污染时，用 `export HF_ENDPOINT=https://hf-mirror.com`（远程脚本已内置）。
 
 远程 A100（R1-R5 会话）：见 `scripts/remote/`，先跑 `preflight.sh` 自检。
 
