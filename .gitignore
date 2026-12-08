@@ -25,3 +25,6 @@ venv*/
 # 实验产物中可再生的部分（曲线图保留，原始 log 不进）
 reports/**/*.log
 tensorboard/
+
+# ZCode 编辑器产物
+.zcode/
