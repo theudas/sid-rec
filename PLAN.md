@@ -21,7 +21,7 @@
 
 | 阶段 | 本地（CPU 冒烟） | 远程（A100） | 验收标准 | 状态 |
 |---|---|---|---|---|
-| W0 环境 | uv 环境、依赖、scaffold、mini 端到端流水线、pytest | — | 依赖 import 通过；mini 流水线 CPU <10min 跑通且合法率 100%；pytest 全绿 | [~] |
+| W0 环境 | uv 环境、依赖、scaffold、mini 端到端流水线、pytest | — | 依赖 import 通过；mini 流水线 CPU <10min 跑通且合法率 100%；pytest 全绿 | [x] 2026-12-08（mini 流水线 6.8s、合法率 100%、pytest 20/20；依赖 Python 3.12.14 + torch 2.11 + transformers 4.57.6） |
 | W0 核查 | fact_check.sh（仓库/checkpoint 存在性） | — | reports/fact_check.md 落盘，异常项进入风险看板 | [x] 2026-12-08 全部通过（7 仓库 + 4 checkpoint 均存在且活跃，star 数与调研报告一致） |
 | W1 数据 | 下载脚本 + 统计脚本（3 候选数据集） | R1: EdoardoBotta 示例 + Beauty 锚点全流程 | Beauty 指标与社区 ±20% 内；主数据集决策入日志 | [ ] |
 | W2 语义ID | RQ-VAE 训练/量化/诊断/dedup + 双协议分配 + 泄漏检查测试 | R2: vLLM 全量编码 → RQ-VAE 定稿 | 冲突率→0；码本利用率报告；诊断一页纸 | [ ] |

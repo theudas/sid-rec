@@ -1,0 +1,57 @@
+{
+  "config": {
+    "n_topics": "6",
+    "n_items": "120",
+    "n_users": "40",
+    "seq_len": "14",
+    "seed": "42",
+    "emb_dim": "32",
+    "hidden_dim": "64",
+    "num_levels": "2",
+    "codebook_size": "16",
+    "rq_epochs": "30",
+    "gpt_n_embd": "128",
+    "gpt_n_layer": "4",
+    "gpt_n_head": "4",
+    "sft_epochs": "4",
+    "sft_batch": "16",
+    "sft_lr": "0.0003",
+    "beam": "10",
+    "k_list": "(5, 10)"
+  },
+  "split": {
+    "n_users": 40,
+    "n_items_catalog": 119,
+    "n_inter_train": 480,
+    "n_inter_valid": 40,
+    "n_inter_test": 40
+  },
+  "sid": {
+    "collision_rate": 0.95,
+    "n_unique_tuples": 30,
+    "utilization": {
+      "0": 16,
+      "1": 3
+    }
+  },
+  "legal_rate": 1.0,
+  "metrics": {
+    "n_users": 40,
+    "Recall@5": 0.05,
+    "NDCG@5": 0.026540157791121267,
+    "Recall@10": 0.125,
+    "NDCG@10": 0.05055858004641224
+  },
+  "ILD@10": 0.7205393516241263,
+  "cold_buckets": {
+    "1-9": {
+      "Recall@k": 0.1282051282051282,
+      "n": 39
+    },
+    "10-99": {
+      "Recall@k": 0.0,
+      "n": 1
+    }
+  },
+  "elapsed_sec": 6.346088171005249
+}

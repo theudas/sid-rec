@@ -194,6 +194,7 @@ def main() -> dict:
                 early_stopping=True,
                 pad_token_id=tokenizer.pad_token_id,
                 eos_token_id=eos_id,
+                return_dict_in_generate=True,  # out.sequences 需要显式开启
             )
         ranked: list[str] = []
         for seq in out.sequences:  # beam search 输出按得分降序

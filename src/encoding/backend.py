@@ -18,12 +18,13 @@ import numpy as np
 class MockEncoder:
     """确定性伪编码：theme 词哈希 → 聚类中心；item 哈希 → 小噪声。
 
-    合成数据的文本形如 "video about {theme} number {i}"，
-    保证「文本 → embedding」有可学习的聚类结构（RQ-VAE 冒烟才有意义）。
+    合成数据的文本形如 "video about topic {T} number {i}"——theme_words=4 时
+    主题词为 "video about topic {T}"，按主题聚成不同中心（RQ-VAE 冒烟才有可学的结构）。
     """
 
-    def __init__(self, dim: int = 32, n_clusters: int = 8, noise: float = 0.15, seed: int = 0):
+    def __init__(self, dim: int = 32, n_clusters: int = 8, noise: float = 0.2, seed: int = 0, theme_words: int = 4):
         self.dim = dim
+        self.theme_words = theme_words
         rng = np.random.default_rng(seed)
         self.centers = rng.normal(0, 1.0, (n_clusters, dim))
         self.noise = noise
@@ -32,7 +33,7 @@ class MockEncoder:
         vecs = []
         for t in texts:
             h = hashlib.md5(t.encode()).hexdigest()
-            theme = " ".join(t.lower().split()[:3])  # 合成文本主题词
+            theme = " ".join(t.lower().split()[: self.theme_words])
             c = int(hashlib.md5(theme.encode()).hexdigest(), 16) % len(self.centers)
             jitter = np.random.default_rng(int(h[:8], 16)).normal(0, self.noise, self.dim)
             vecs.append(self.centers[c] + jitter)
