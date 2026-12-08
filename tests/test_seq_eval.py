@@ -160,7 +160,7 @@ def _fake_sid_table(split):
     from src.sid.assign import SIDTable
 
     items = sorted(set(split.train["item"]) | set(split.valid["item"]) | set(split.test["item"]))
-    codes = [tuple((i % 4, (i * 3) % 4)) for i in range(len(items))]
+    codes = [tuple((i % 7, (i * 5) % 7)) for i in range(len(items))]  # 互不相同
     return SIDTable(
         item_ids=items, codes=codes, full_codes=codes,
         train_item_mask=np.ones(len(items), dtype=bool), metadata={},

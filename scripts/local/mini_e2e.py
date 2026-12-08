@@ -56,9 +56,9 @@ CONFIG = {
     "sft_epochs": 4,
     "sft_batch": 16,
     "sft_lr": 3e-4,
-    # 评测
+    # 评测（beam=10 → k 上限 10；真实管线 beam=50 覆盖 @20）
     "beam": 10,
-    "k_list": (5, 10, 20),
+    "k_list": (5, 10),
 }
 
 
@@ -72,11 +72,16 @@ def make_synthetic(cfg: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
     rows = []
     for u in range(cfg["n_users"]):
         cur = rng.integers(0, n_topics)
+        used: set[str] = set()  # 同一用户不重复交互同一 item（否则 leave-one-out 泄漏检查误报）
         for t in range(cfg["seq_len"]):
             # 70% 留在当前主题（可学习的转移结构），30% 跳到随机主题
             cur = cur if rng.random() < 0.7 else rng.integers(0, n_topics)
-            topic_items = [i for i in items if item_topic[i] == cur]
-            rows.append({"user": f"u{u:03d}", "item": str(rng.choice(topic_items)), "ts": t})
+            topic_items = [i for i in items if item_topic[i] == cur and i not in used]
+            if not topic_items:  # 防御：该主题物品耗尽
+                topic_items = [i for i in items if i not in used]
+            item = str(rng.choice(topic_items))
+            used.add(item)
+            rows.append({"user": f"u{u:03d}", "item": item, "ts": t})
     items_df = pd.DataFrame({"item": items, "text": [texts[i] for i in items], "topic": [item_topic[i] for i in items]})
     inter_df = pd.DataFrame(rows)
     return items_df, inter_df
