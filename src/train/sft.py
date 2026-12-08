@@ -1,0 +1,85 @@
+"""SFT：Qwen2.5 骨干 + 语义 ID 序列的全参微调（PLAN.md D07：HF Trainer + 自写 prompt-mask loss）。
+
+训练样本（src/model/sequence.build_sft_examples）：
+  input = [BOS] + 模板词 + 历史 SID + <sid_start> + 目标 SID + [EOS]
+  label = prompt 部分 -100（不参与 loss），目标部分保留 + EOS
+
+远程 A100 主线：bf16 + flash-attn（可选）+ AdamW，1.5B 全参 ~25-35G。
+本地冒烟：同代码在 CPU/小模型上跑（fp32），逻辑一致性由 mini_e2e 验证。
+"""
+
+from __future__ import annotations
+
+import torch
+from torch.utils.data import Dataset
+
+
+class SFTSidDataset(Dataset):
+    def __init__(self, examples: list[dict], tokenizer, max_len: int = 512):
+        """examples: build_sft_examples 的输出（prompt 为 token 字符串列表，target 同）。"""
+        self.data = []
+        for ex in examples:
+            prompt_ids = tokenizer.convert_tokens_to_ids(ex["prompt"])
+            target_ids = tokenizer.convert_tokens_to_ids(ex["target"])
+            # convert_tokens_to_ids 对未知 token 返回 unk；这里要求全部在词表内（构造时保证）
+            input_ids = [tokenizer.bos_token_id] + prompt_ids + target_ids + [tokenizer.eos_token_id]
+            labels = [-100] * (1 + len(prompt_ids)) + target_ids + [tokenizer.eos_token_id]
+            input_ids, labels = input_ids[:max_len], labels[:max_len]
+            self.data.append({"input_ids": input_ids, "labels": labels})
+
+    def __len__(self):
+        return len(self.data)
+
+    def __getitem__(self, idx):
+        return self.data[idx]
+
+
+class PadCollator:
+    """右侧 padding；labels 补 -100。"""
+
+    def __init__(self, pad_token_id: int):
+        self.pad = pad_token_id
+
+    def __call__(self, batch: list[dict]) -> dict:
+        maxlen = max(len(b["input_ids"]) for b in batch)
+        input_ids, labels, attn = [], [], []
+        for b in batch:
+            n = len(b["input_ids"])
+            pad_n = maxlen - n
+            input_ids.append(b["input_ids"] + [self.pad] * pad_n)
+            labels.append(b["labels"] + [-100] * pad_n)
+            attn.append([1] * n + [0] * pad_n)
+        return {
+            "input_ids": torch.tensor(input_ids, dtype=torch.long),
+            "labels": torch.tensor(labels, dtype=torch.long),
+            "attention_mask": torch.tensor(attn, dtype=torch.long),
+        }
+
+
+def train_sft(model, tokenizer, examples: list[dict], cfg: dict) -> None:
+    """薄封装：HF Trainer。cfg 见 configs/*.yaml 的 train 段。"""
+    from transformers import Trainer, TrainingArguments
+
+    ds = SFTSidDataset(examples, tokenizer, max_len=cfg.get("max_len", 512))
+    args = TrainingArguments(
+        output_dir=cfg["output_dir"],
+        num_train_epochs=cfg.get("epochs", 3),
+        per_device_train_batch_size=cfg.get("batch_size", 32),
+        gradient_accumulation_steps=cfg.get("grad_accum", 1),
+        learning_rate=cfg.get("lr", 1e-4),
+        warmup_ratio=cfg.get("warmup_ratio", 0.03),
+        lr_scheduler_type="cosine",
+        logging_steps=cfg.get("logging_steps", 10),
+        save_strategy="epoch",
+        bf16=cfg.get("bf16", torch.cuda.is_available()),
+        report_to=[],
+        dataloader_num_workers=0,
+        # 断点续跑（省卡时红线）：远程脚本以 resume_from_checkpoint 调用
+        save_total_limit=cfg.get("save_total_limit", 2),
+        seed=cfg.get("seed", 42),
+    )
+    trainer = Trainer(model=model, args=args, train_dataset=ds, data_collator=PadCollator(tokenizer.pad_token_id))
+    resume = cfg.get("resume_from_checkpoint")
+    trainer.train(resume_from_checkpoint=resume if resume else None)
+    trainer.save_model(cfg["output_dir"])
+    tokenizer.save_pretrained(cfg["output_dir"])

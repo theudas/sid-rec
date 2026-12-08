@@ -1,0 +1,42 @@
+# sid-rec：基于 LLM 语义 ID 的生成式召回系统
+
+单卡 A100 · 约 6 周 · 独立完成 · 开源。
+
+**Pipeline**：短视频 item（标题/文本）→ Qwen3-Embedding 编码 → RQ-VAE 残差量化为层级语义 ID（推荐大模型的 tokenizer）→ Qwen2.5-1.5B 全参 SFT 自回归生成下一个 item 的语义 ID（生成式召回）→ trie 约束 beam 解码 → GRPO 偏好对齐。
+
+**评测**：all-rank 全量排序协议 · 冷启动分桶（0 / 1-9 / 10-99 / ≥100 交互）· 五组消融（A1-A5）· SASRec/BERT4Rec 基线。
+
+## 文档
+
+- [项目蓝图-LLM语义ID生成式召回.md](./项目蓝图-LLM语义ID生成式召回.md)：方案级唯一事实来源（架构/数据/评测协议/风险）
+- [PLAN.md](./PLAN.md)：执行计划活文档（进度/决策日志/远程会话记录/变更协议）
+- [调研报告/](./调研报告/)：立项调研（技术脉络/数据集/面经）
+
+## 快速开始（本地冒烟）
+
+```bash
+uv sync                     # 主环境（本地 CPU 可跑）
+uv run pytest               # 单元测试
+uv run python -m scripts.local.mini_e2e   # mini 端到端冒烟流水线（CPU <10min）
+```
+
+远程 A100（R1-R5 会话）：见 `scripts/remote/`，先跑 `preflight.sh` 自检。
+
+## 目录
+
+```
+configs/     实验配置（YAML，数据/模型/训练/评测全参数化）
+data/        raw/ + processed/（gitignore，版本由脚本+checksum 管理）
+src/
+  encoding/  内容编码（mock / sentence-transformers / vLLM 双 backend）
+  sid/       RQ-VAE、语义 ID 分配（P1/P2 双协议）、冲突诊断、dedup
+  model/     序列构造、指令模板、tokenizer 适配
+  decoding/  trie 构建、约束 beam search
+  train/     SFT、GRPO
+  eval/      all-rank 评测、冷启动分桶、消融编排、延迟
+scripts/     local/（本地入口）+ remote/（R1-R5 一键脚本）
+reports/    诊断、主表、训练曲线、fact_check
+tests/      单元 + 集成冒烟
+```
+
+（W6 会补全「一键复现主表」部分；当前处于 W0 脚手架阶段，进度见 PLAN.md 第一节。）

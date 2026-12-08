@@ -1,0 +1,49 @@
+[project]
+name = "sid-rec"
+version = "0.1.0"
+description = "sid-rec: LLM semantic-ID generative retrieval for recommendation (TIGER/OneRec-style, single-GPU)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    # 训练栈（本地 CPU/MPS 可跑冒烟，远程 A100 跑全量）
+    "torch>=2.4,<3",
+    "transformers>=4.46,<5",
+    "accelerate>=1.0,<2",
+    "datasets>=3.0,<5",
+    "trl>=0.13,<1",            # GRPO 阶段用（W6）；SFT 用 HF Trainer 自写 loss（D07）
+    # 编码层本地 backend（远程用 vllm 组，见 dependency-groups.remote）
+    "sentence-transformers>=3.2,<6",
+    # 工具
+    "numpy>=1.26,<3",
+    "pandas>=2.2,<3",
+    "pyyaml>=6.0,<7",
+    "tqdm>=4.66,<5",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0,<9",
+    "ruff>=0.7",
+]
+# 仅远程 A100 安装：uv sync --group remote（Mac 上装不了 vllm）
+remote = [
+    "vllm>=0.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src", "scripts"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = [
+    "integration: mini 端到端冒烟（仍应 <10 分钟 CPU）",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"

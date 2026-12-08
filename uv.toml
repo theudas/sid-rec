@@ -1,0 +1,5 @@
+# uv 配置：默认使用清华 TUNA 镜像（本地/远程均在国内网络，PyPI 直连超时）。
+# 国际网络环境可删除本文件或设置 UV_DEFAULT_INDEX 覆盖。
+[[index]]
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+default = true

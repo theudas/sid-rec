@@ -22,7 +22,7 @@
 | 阶段 | 本地（CPU 冒烟） | 远程（A100） | 验收标准 | 状态 |
 |---|---|---|---|---|
 | W0 环境 | uv 环境、依赖、scaffold、mini 端到端流水线、pytest | — | 依赖 import 通过；mini 流水线 CPU <10min 跑通且合法率 100%；pytest 全绿 | [~] |
-| W0 核查 | fact_check.sh（仓库/checkpoint 存在性） | — | reports/fact_check.md 落盘，异常项进入风险看板 | [ ] |
+| W0 核查 | fact_check.sh（仓库/checkpoint 存在性） | — | reports/fact_check.md 落盘，异常项进入风险看板 | [x] 2026-12-08 全部通过（7 仓库 + 4 checkpoint 均存在且活跃，star 数与调研报告一致） |
 | W1 数据 | 下载脚本 + 统计脚本（3 候选数据集） | R1: EdoardoBotta 示例 + Beauty 锚点全流程 | Beauty 指标与社区 ±20% 内；主数据集决策入日志 | [ ] |
 | W2 语义ID | RQ-VAE 训练/量化/诊断/dedup + 双协议分配 + 泄漏检查测试 | R2: vLLM 全量编码 → RQ-VAE 定稿 | 冲突率→0；码本利用率报告；诊断一页纸 | [ ] |
 | W3 生成召回 | 序列构造/模板/SFT 循环 + trie 约束 beam + 生成式 all-rank 评测 | R3: 1.5B SFT 主训练 + beam 扫描 | 合法率 100%；loss 收敛；验证集 Recall@10 出初值 | [ ] |
@@ -109,7 +109,7 @@
 
 | 风险 | 信号 | 降级动作 | 当前状态 |
 |---|---|---|---|
-| 在线事实核查不可用 | WebFetch 400 / HF DNS 污染 | fact_check.sh 用 curl + hf-mirror 补查；数据规模以实测为准 | 已转 W0 任务 |
+| 在线事实核查不可用 | WebFetch 400 / HF DNS 污染 | fact_check.sh 用 curl + hf-mirror 补查；数据规模以实测为准 | ✅ 已闭环：2026-12-08 全部核查通过（含锚点 checkpoint） |
 | MicroLens-100K 用户数不足 | 实测 <1万 或密度 <5 | 换 MicroLens-1M 或 KuaiRand 采样（W1 决策树） | 待 W1 实测 |
 | EdoardoBotta checkpoint 不可用 | 404/下载失败 | 用其脚本自训 RQ-VAE（8G 显存、Beauty 配置成熟） | 待 fact_check |
 | SFT 效果差 | 验证 Recall 远低于基线 | 检查 SID 质量（t-SNE）→ 换骨干对照 → 降级双塔召回 | — |
