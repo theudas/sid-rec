@@ -34,7 +34,7 @@ def test_dedup_assigner_increments():
     assert a.register(t) == (1, 2, 1)
     assert a.register(t) == (1, 2, 2)
     assert a.register((1, 3)) == (1, 3)
-    assert a.collisions == 1
+    assert a.collisions == 2  # collisions = 需要消歧的注册次数（第 2、3 次注册各计 1）
 
 
 def test_dedup_assigner_raises_over_capacity():

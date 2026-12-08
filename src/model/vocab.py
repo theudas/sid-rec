@@ -35,9 +35,9 @@ def tokens_to_full_code(tokens: list[str], num_levels: int) -> tuple[int, ...]:
     """token 字符串列表 → full_code（round-trip 校验用）。"""
     out: list[int] = []
     for t in tokens[:num_levels]:
-        out.append(int(t[len("<sid_c") :].split("_")[1]))
+        out.append(int(t[len("<sid_c") : -1].split("_")[1]))
     for t in tokens[num_levels:]:
-        out.append(int(t[len("<sid_d") :]))
+        out.append(int(t[len("<sid_d") : -1]))
     return tuple(out)
 
 
