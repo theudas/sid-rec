@@ -13,15 +13,18 @@
 #   8. 主表聚合 results/master_table.{md,csv,json}（简历量化数字唯一来源）
 #
 # 用法：
-#   bash scripts/remote/run_gpu_all.sh                     # 全部
+#   bash scripts/remote/run_gpu_all.sh                     # 完整档（pipeline.yaml，约 15-30 卡时）
+#   bash scripts/remote/run_gpu_all.sh --fast              # 快速档（pipeline_fast.yaml，约 4-5 小时）
 #   bash scripts/remote/run_gpu_all.sh --skip-anchor       # 跳过锚点（省 GPU 时）
 #   bash scripts/remote/run_gpu_all.sh --skip grpo         # 跳过指定阶段
 #   bash scripts/remote/run_gpu_all.sh --only sft_main     # 只跑某阶段（调试）
 #
-# 强烈建议 tmux：tmux new -s gpu -d 'bash scripts/remote/run_gpu_all.sh 2>&1 | tee logs_gpu.txt'
+# 强烈建议 tmux：tmux new -s gpu -d 'bash scripts/remote/run_gpu_all.sh --fast 2>&1 | tee logs_gpu.txt'
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+
+CONFIG="configs/pipeline.yaml"
 
 # ---- 1. preflight ----
 echo "==== sid-rec GPU 阶段（$(date '+%F %T')）===="
@@ -36,6 +39,7 @@ SKIP_ARGS=()
 ONLY_ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
+    --fast) CONFIG="configs/pipeline_fast.yaml" ;;
     --skip-anchor) SKIP_ARGS+=("anchor_beauty") ;;
     --skip) shift; SKIP_ARGS+=("$1") ;;
     --only) shift; ONLY_ARGS+=("$1") ;;
@@ -43,6 +47,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+echo "配置档：$CONFIG"
 
 # ---- 2. GPU 依赖（vllm 组）----
 if ! .venv/bin/python -c "import vllm" >/dev/null 2>&1; then
@@ -52,7 +57,7 @@ fi
 export HF_ENDPOINT="${HF_ENDPOINT:-https://hf-mirror.com}"
 
 # ---- 3. 运行全部 GPU 阶段 ----
-ARGS=""
+ARGS="--config $CONFIG"
 if [ ${#SKIP_ARGS[@]} -gt 0 ]; then
   ARGS="$ARGS --skip ${SKIP_ARGS[*]}"
 fi

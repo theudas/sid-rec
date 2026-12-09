@@ -40,10 +40,13 @@ def generate_and_eval(
     max_new_tokens: int | None = None,
     device: str | None = None,
     return_preds: bool = False,
+    max_test_users: int | None = None,
 ) -> dict:
     """主评测入口。split 为 src.model.sequence.Split（用 train+valid 做历史，test 做目标）。
 
     返回指标 dict（含延迟/吞吐/合法率/分桶）。model 需已 eval() 且在目标 device 上。
+    max_test_users：预算档开关——确定性采样测试用户（红线 1 的 all-rank 指对全库排序，
+    与评测用户数无关；采样只影响统计强度，配合 bootstrap CI 使用）。
     """
     device = device or next(model.parameters()).device
     model.eval()  # 防御：确保评测关闭 dropout 等
@@ -72,6 +75,13 @@ def generate_and_eval(
         gt[r.user] = r.item
         toks = render_prompt([sid_lut[i] for i in hist], num_levels) + [SID_START]
         prompt_texts.append(" ".join(toks))
+
+    # 预算档：确定性采样测试用户（all-rank 红线不受影响，见 docstring）
+    if max_test_users is not None and len(users) > max_test_users:
+        keep = set(np.random.default_rng(123).choice(len(users), max_test_users, replace=False).tolist())
+        users = [users[j] for j in sorted(keep)]
+        prompt_texts = [prompt_texts[j] for j in sorted(keep)]
+        gt = {u: gt[u] for u in users}
 
     # 分批生成（左 padding；特殊 token 已注册，文本路径与训练侧一致；真实 BOS 手动前置）
     tokenizer.padding_side = "left"

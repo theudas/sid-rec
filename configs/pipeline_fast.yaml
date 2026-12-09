@@ -1,0 +1,82 @@
+# 快速档（约 4-5 GPU 小时）：预算压缩配置，与完整档 pipeline.yaml 的差异全部在此。
+# 红线（all-rank / 时间切分 / 合法率 / 泄漏检查）一项不砍；砍的是统计强度与扫描密度：
+#   - SFT 1 epoch + 训练样本上限 40 万 + 历史长度 10
+#   - 主评测采样 5000 测试用户（消融 3000），seed 复跑砍掉（bootstrap CI 替代）
+#   - A3 码本网格 4→1（[4,256]；[3,256] 由 A1 对照复用）；A4 只扫 10/20
+#   - GRPO 60 步；锚点默认关闭
+# 用法：bash scripts/remote/run_gpu_all.sh --fast
+
+data:
+  candidates: [microlens_1m, microlens_100k, kuairand_pure]
+  min_user_len: 5
+  min_item_inter: 1
+  max_history: 10        # 完整档 20 → 10（序列减半，SFT/评测提速约 2 倍）
+
+encoding:
+  main_backend: vllm
+  main_model: Qwen/Qwen3-Embedding-0.6B
+  ablation_encoder: sentence-transformers/sentence-t5-base
+  instruct: "Instruct: Given a short video title/description, retrieve the video's content embedding.\nQuery: "
+  batch_size: 256
+  mrl_dim: null
+
+sid:
+  num_levels: 3
+  codebook_size: 256
+  hidden_dim: 512
+  epochs: 40             # 完整档 60（RQ-VAE 收敛快，40 够）
+  batch_size: 1024
+  lr: 0.001
+  commitment: 0.25
+  max_dedup: 32
+  protocol: p2
+
+model:
+  main_backbone: Qwen/Qwen2.5-1.5B
+  small_backbone: Qwen/Qwen2.5-0.5B
+  max_len: 384
+
+train_sft:
+  epochs: 1              # 完整档 3
+  max_examples: 400000   # 完整档无上限
+  batch_size: 64         # 完整档 32（A100 80G 历史缩短后可放大）
+  grad_accum: 1
+  lr: 0.0001
+  warmup_ratio: 0.03
+  logging_steps: 20
+  seed: 42
+
+train_grpo:
+  enabled: true
+  num_generations: 16
+  max_completion_length: 12
+  beta: 0.01
+  lr: 0.000001
+  steps: 60              # 完整档 200
+  per_device_batch: 16
+
+eval:
+  k_list: [5, 10, 20, 50]
+  main_beam: 50
+  beam_sweep: [10, 20]   # 完整档 [5,10,20]（50 由主评测出）
+  ild_k: 10
+  n_seeds: 1             # 完整档 3（seed 复跑砍掉，bootstrap CI 替代）
+  bootstrap_n: 1000
+  max_test_users: 5000   # 主评测采样；消融用下方覆盖
+
+baselines:
+  models: [SASRec, BERT4Rec]
+  recbole_venv: .venv-recbole
+
+ablations:
+  a1_random_id: true
+  a2_encoder: true
+  a3_codebook_grid: [[4, 256]]       # 完整档 [[2,256],[3,256],[4,256],[3,1024]]；[3,256] 由 A1 对照复用
+  a3_max_test_users: 3000            # 消融评测采样（主评测 5000）
+  a4_beam_sweep: true
+  a5_scaling: true
+
+anchor:
+  enabled: false        # 快速档默认关（完整档开；约省 2-4h）
+  repo: https://github.com/EdoardoBotta/RQ-VAE-Recommender
+  gin_config: configs/decoder_amazon.gin

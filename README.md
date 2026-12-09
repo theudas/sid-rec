@@ -32,8 +32,9 @@ git clone <this-repo> && cd sid-rec
 tmux new -s cpu -d 'bash scripts/remote/run_cpu_prep.sh 2>&1 | tee logs_cpu.txt'
 
 # ② GPU 模式（锚点→编码→SID→SFT→消融→GRPO→主表；断点续跑，中断后重跑即可）
-tmux new -s gpu -d 'bash scripts/remote/run_gpu_all.sh 2>&1 | tee logs_gpu.txt'
-#   省卡时：bash scripts/remote/run_gpu_all.sh --skip-anchor / --skip grpo / --only sft_main
+tmux new -s gpu -d 'bash scripts/remote/run_gpu_all.sh --fast 2>&1 | tee logs_gpu.txt'
+#   --fast = 快速档（约 4-5 小时）；默认完整档约 15-30 卡时（3 seed + 全量消融 + 200 步 GRPO）
+#   省卡时：--skip-anchor / --skip grpo / --only sft_main（单阶段调试）
 ```
 
 所有指标落 `results/`（每阶段一个 JSON，含 git commit + config + 数据版本 manifest）；

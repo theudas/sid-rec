@@ -87,7 +87,8 @@ def _train_sid(ctx: dict, embeddings: np.ndarray, items: pd.DataFrame, split: Sp
 
 def _run_sft_variant(ctx: dict, tag: str, backbone: str, sid_table: SIDTable, split: Split,
                      items: pd.DataFrame, embeddings: np.ndarray, epochs: int | None = None,
-                     seed: int | None = None, eval_beam: int | None = None) -> dict:
+                     seed: int | None = None, eval_beam: int | None = None,
+                     max_test_users: int | None = "cfg") -> dict:
     """统一 SFT+评测入口（主线 / seeds / 消融共用）。产物：runs/<tag> + results/<tag>.json（metrics）。"""
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -110,6 +111,14 @@ def _run_sft_variant(ctx: dict, tag: str, backbone: str, sid_table: SIDTable, sp
 
     examples = build_sft_examples(split, sid_table, num_levels,
                                   max_history=cfg["data"]["max_history"])
+    # 预算档：训练样本上限（时间序列全量位置中确定性采样）
+    max_ex = tcfg.get("max_examples")
+    if max_ex and len(examples) > max_ex:
+        import random as _random
+
+        n_full = len(examples)
+        examples = _random.Random(tcfg["seed"]).sample(examples, int(max_ex))
+        print(f"[{tag}] 训练样本采样：{max_ex}/{n_full}")
     out_dir = Path(ctx["runs_dir"]) / tag
     tcfg.update({"output_dir": str(out_dir)})
     t0 = time.time()
@@ -117,14 +126,17 @@ def _run_sft_variant(ctx: dict, tag: str, backbone: str, sid_table: SIDTable, sp
     sft_wall = time.time() - t0
     mem_gb = torch.cuda.max_memory_allocated() / 1e9 if torch.cuda.is_available() else 0.0
 
-    # 评测（generate_and_eval 共用路径）
+    # 评测（generate_and_eval 共用路径；max_test_users 为预算档采样）
     model.eval()
     beam = eval_beam or cfg["eval"]["main_beam"]
+    if max_test_users == "cfg":
+        max_test_users = cfg["eval"].get("max_test_users")
     res = generate_and_eval(
         model=model, tokenizer=tokenizer, split=split, sid_table=sid_table,
         embeddings=_embed_lut(items, embeddings), num_levels=num_levels,
         beam=beam, batch_size=max(1, 16 // (beam // 8 or 1)), k_list=tuple(cfg["eval"]["k_list"]),
         ild_k=cfg["eval"]["ild_k"], max_history=cfg["data"]["max_history"],
+        max_test_users=max_test_users,
     )
     m = res["metrics"]
     m.update({
@@ -250,7 +262,8 @@ def stage_a1_random_id(ctx: dict) -> dict:
     )
     save_sid_table(table, Path(ctx["runs_dir"]) / "sid_random_a1")
     m = _run_sft_variant(ctx, "a1_random_id", ctx["cfg"]["model"]["small_backbone"], table,
-                         split, items, emb)
+                         split, items, emb,
+                         max_test_users=ctx["cfg"]["ablations"].get("a3_max_test_users", "cfg"))
     m["note"] = "随机 ID：code 均匀采样，与语义结构无关；对照 = a3_semantic_3_256（同骨干同 (L,K)）"
     return m
 
@@ -277,7 +290,8 @@ def stage_a2_encoder(ctx: dict) -> dict:
     table, sid_m = _train_sid(ctx, emb, items, split, cfg["num_levels"], cfg["codebook_size"],
                               cfg.get("protocol", "p2"), "sid_st_a2")
     m = _run_sft_variant(ctx, "a2_st_encoder", ctx["cfg"]["model"]["small_backbone"], table,
-                         split, items, emb)
+                         split, items, emb,
+                         max_test_users=ctx["cfg"]["ablations"].get("a3_max_test_users", "cfg"))
     m["sid"] = sid_m
     m["note"] = "A2：SentenceT5 vs Qwen3-Embedding（对照 = a3_semantic_3_256）"
     return m
@@ -292,7 +306,8 @@ def stage_a3_codebook(ctx: dict) -> dict:
         sid_tag = f"sid_a3_{L}_{K}"
         table, sid_m = _train_sid(ctx, emb, items, split, L, K, "p2", sid_tag)
         m = _run_sft_variant(ctx, f"a3_semantic_{L}_{K}", ctx["cfg"]["model"]["small_backbone"],
-                             table, split, items, emb)
+                             table, split, items, emb,
+                             max_test_users=ctx["cfg"]["ablations"].get("a3_max_test_users", "cfg"))
         m["sid"] = sid_m
         out[f"L{L}_K{K}"] = m
     return {"grid": out}
@@ -320,6 +335,7 @@ def stage_a4_beam(ctx: dict) -> dict:
             embeddings=_embed_lut(items, emb), num_levels=L, beam=beam,
             batch_size=max(1, 64 // beam), k_list=tuple(cfg["eval"]["k_list"]),
             ild_k=cfg["eval"]["ild_k"], max_history=cfg["data"]["max_history"],
+            max_test_users=cfg["eval"].get("max_test_users"),
         )
         out[f"beam{beam}"] = res["metrics"]
     return {"sweep": out}
@@ -409,6 +425,7 @@ def stage_grpo(ctx: dict) -> dict:
         embeddings=_embed_lut(items, emb), num_levels=L,
         beam=cfg["eval"]["main_beam"], batch_size=8, k_list=tuple(cfg["eval"]["k_list"]),
         ild_k=cfg["eval"]["ild_k"], max_history=cfg["data"]["max_history"],
+        max_test_users=cfg["eval"].get("max_test_users"),
     )
     return {"curves": curves, "post_eval": res["metrics"], "wall_sec": round(time.time() - t0, 1)}
 

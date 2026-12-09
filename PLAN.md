@@ -32,7 +32,7 @@
 
 **远程执行形态已按 D11 重构**：R1-R5 收敛为 `run_cpu_prep.sh`（CPU 模式）+ `run_gpu_all.sh`（GPU 模式）两个一键脚本，阶段间 marker 断点续跑。
 
-远程会话预算（按中等 50-150 卡时规划）：R1 ≈ 3-5h · R2 ≈ 3-6h · R3 ≈ 8-15h · R4 ≈ 15-30h · R5 ≈ 5-15h。所有脚本支持 `--resume`，超预算可随时收缩到「很紧」档（砍 A3 网格、砍 seed、GRPO 视余额）。
+远程执行（D11/D14 两脚本形态）：**快速档约 4-5 GPU 小时**（`--fast`：编码 10min + SID 5min + SFT 主线 50min + 主评测 25min + 消融 ~1.5h + A4 35min + GRPO 1h）；**完整档约 15-30 卡时**（3 seed + 3 epoch 全量样本 + A3 四配置 + GRPO 200 步 + 锚点）。所有脚本断点续跑，超预算可从快速档结果上增量补跑完整档的任一阶段。
 
 ---
 
@@ -82,6 +82,7 @@
 | D11 | 2026-12-09 | 远程交付形态改为「两脚本」：run_cpu_prep.sh（CPU 模式：数据下载/清洗/切分/统计/自动决策/模型预下载/RecBole 基线）+ run_gpu_all.sh（GPU 模式：锚点→编码→SID→SFT→消融→GRPO→主表） | 用户明确要求 clone 后两键跑完；远程会话从 R1-R5 收敛为 CPU+GPU 两阶段，阶段间用 marker 文件幂等续跑；所有指标落 results/ 目录（简历量化数字 + 面试追问证据链） | 原 R1-R5 五次会话（对用户操作负担大） |
 | D12 | 2026-12-09 | 数据源实测确认：MicroLens-1M（pairs.csv 240MB + title.csv 8MB，中文标题）为主候选；100K（18MB+1MB，英文标题）次之；KuaiRand-Pure（zenodo 45MB）兜底。下载门户 recsys.westlake.edu.cn 直连可用 | curl 实测文件大小与 schema；本地只留 256KB/文件样本做 schema 参考，数据本体由远程 CPU 脚本下载（不占本地） | Google Drive 分发（已被官方自建门户替代）；KuaiRand-27K 全量 9.4GB（过大，Pure 版兜底即可） |
 | D13 | 2026-12-09 | GRPO rollouts 不加 trie 约束，改用合法性感知奖励（非法 SID 扣分） | trl GRPOTrainer 对 prefix_allowed_tokens_fn 的透传无稳定保证；SFT 后模型输出合法形态已近 100%，奖励项可纠偏；约束解码保留在评测侧（合法率仍 100%） | 在 RL rollout 内嵌约束（与 trl 耦合过深，工程风险高） |
+| D14 | 2026-12-10 | 双预算档：完整档 pipeline.yaml（~15-30 卡时）+ 快速档 pipeline_fast.yaml（~4-5h，`run_gpu_all.sh --fast`） | 用户要求压到 4-5h。快速档只砍统计强度与扫描密度（SFT 1 epoch + 40 万样本上限 + 历史长 10 + 评测采样 5K 用户 + 砍 seed 复跑用 bootstrap CI + A3 网格 4→1 + A4 扫 {10,20} + GRPO 60 步 + 锚点默认关），红线（all-rank/时间切分/合法率/泄漏）一项不砍；采样用固定 seed 可复现 | 只保留单一完整档（超预算）；砍掉消融（丢核心区分度） |
 
 ---
 
