@@ -28,3 +28,6 @@ tensorboard/
 
 # ZCode 编辑器产物
 .zcode/
+
+# 本地数据样本（真实 schema 参考，不进 git）
+tests/data_samples/
