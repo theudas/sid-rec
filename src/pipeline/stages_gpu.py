@@ -354,10 +354,8 @@ def stage_grpo(ctx: dict) -> dict:
     emb = _load_embeddings(Path(ctx["runs_dir"]) / "encode_main" / "embeddings.npy")
     table = load_sid_table(Path(ctx["runs_dir"]) / "sid_main")
     L = table.metadata["num_levels"]
-    sid_lut = dict(zip(table.item_ids, table.full_codes))
     # 训练样本：train+valid 的每个 (历史→目标) 位置
     examples = build_sft_examples(split, table, L, max_history=cfg["data"]["max_history"])
-    from ..model.sequence import render_prompt
     from ..model.vocab import SID_START
 
     rows = []
@@ -476,7 +474,7 @@ def main() -> None:
         "results_dir": str(root / "results"),
         "runs_dir": str(root / "runs"),
     }
-    Path(ctx["runs_dir"]).mkdir(exist_ok=True)
+    Path(ctx["runs_dir"]).mkdir(parents=True, exist_ok=True)
     skip = set(args.skip or [])
     dv_path = Path(ctx["results_dir"]) / "data_version.json"
     data_version = dv_path.read_text() if dv_path.exists() else "missing-run-cpu-prep-first"

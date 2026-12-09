@@ -101,7 +101,7 @@ def stage_recbole_baselines(ctx: dict) -> dict:
         print(f"[baseline] {model} ...")
         r = subprocess.run(
             [str(venv_py), str(runner), "--model", model,
-             "--data", str(Path(ctx["main_dir"]) / "recbole"),
+             "--data", str(Path(ctx["main_dir"]) / "recbole_data"),
              "--out", str(Path(ctx["results_dir"]) / f"baseline_{model.lower()}.json")],
             capture_output=True, text=True, cwd=ctx["root"],
         )
@@ -143,6 +143,9 @@ def main() -> None:
         "processed_dir": str(root / "data/processed"),
         "results_dir": str(root / "results"),
     }
+    # main 软链由 decide_dataset 阶段创建；独立调用（如 --only recbole_baselines）时从磁盘恢复
+    if (root / "data/processed/main").exists():
+        ctx["main_dir"] = str(root / "data/processed/main")
     runner = StageRunner(results_dir=ctx["results_dir"], data_version="pending")
     for name, fn in CPU_STAGES:
         if args.only and name not in args.only:

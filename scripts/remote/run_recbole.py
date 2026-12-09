@@ -31,10 +31,10 @@ def main() -> None:
     from recbole.data import create_dataset, data_preparation
     from recbole.utils import init_logger, get_trainer
 
-    dataset_dir = Path(args.data).parent
+    dataset_dir = Path(args.data)  # {data_path}，其下为 sidrec/sidrec.inter（RecBole 约定）
     our_test = None
-    # 对账：我们切分的 test 行数（inter_test.parquet 在 processed 目录）
-    test_parquet = dataset_dir / "inter_test.parquet"
+    # 对账：我们切分的 test 行数（inter_test.parquet 在 processed 主目录）
+    test_parquet = dataset_dir.parent / "inter_test.parquet"
     if test_parquet.exists():
         import pandas as pd
 
@@ -46,7 +46,7 @@ def main() -> None:
         dataset="sidrec",
         config_file_list=[],
         config_dict={
-            "data_path": str(Path(args.data).parent) + "/",
+            "data_path": str(dataset_dir) + "/",
             "load_col": {"inter": ["user_id", "item_id", "timestamp"]},
             "eval_args": {
                 "split": {"LS": "valid_and_test"},

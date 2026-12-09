@@ -19,16 +19,16 @@
 
 图例：`[ ]` 未开始 · `[~]` 进行中 · `[x]` 完成（验收通过） · `[!]` 受阻（见风险看板）
 
-| 阶段 | 本地（CPU 冒烟） | 远程（A100） | 验收标准 | 状态 |
+| 阶段 | 本地（CPU 冒烟） | 远程（脚本阶段，见 D11） | 验收标准 | 状态 |
 |---|---|---|---|---|
 | W0 环境 | uv 环境、依赖、scaffold、mini 端到端流水线、pytest | — | 依赖 import 通过；mini 流水线 CPU <10min 跑通且合法率 100%；pytest 全绿 | [x] 2026-12-08（mini 流水线 6.8s、合法率 100%、pytest 20/20；依赖 Python 3.12.14 + torch 2.11 + transformers 4.57.6） |
 | W0 核查 | fact_check.sh（仓库/checkpoint 存在性） | — | reports/fact_check.md 落盘，异常项进入风险看板 | [x] 2026-12-08 全部通过（7 仓库 + 4 checkpoint 均存在且活跃，star 数与调研报告一致） |
-| W1 数据 | 下载脚本 + 统计脚本（3 候选数据集） | R1: EdoardoBotta 示例 + Beauty 锚点全流程 | Beauty 指标与社区 ±20% 内；主数据集决策入日志 | [~] 本地：schema 实测验证 + 自动决策代码 + 合成 fixture 单测；远程并入 CPU 脚本 |
-| W2 语义ID | RQ-VAE 训练/量化/诊断/dedup + 双协议分配 + 泄漏检查测试 | R2: vLLM 全量编码 → RQ-VAE 定稿 | 冲突率→0；码本利用率报告；诊断一页纸 | [~] 代码全就绪（_train_sid/诊断/持久化）；远程待跑 |
-| W3 生成召回 | 序列构造/模板/SFT 循环 + trie 约束 beam + 生成式 all-rank 评测 | R3: 1.5B SFT 主训练 + beam 扫描 | 合法率 100%；loss 收敛；验证集 Recall@10 出初值 | [~] tiny-gpt2 集成测试跑通约束解码（BPE 真实路径）；远程待跑 |
-| W4 基线 | RecBole 集成（同切分校验、mode=full）+ 主表脚本 | R4: SASRec/BERT4Rec + 0.5B + 3 seed | 主表完整（R@{5,10,20}/N@{5,10,20}/合法率/ILD） | [~] run_recbole.py（LS 切分对账）+ master_table 聚合完成；远程待跑 |
-| W5 消融 | 分桶 + 消融编排脚本 | R4续: A1-A5 + 冷启动分桶 | 消融表完整，每组一个结论句 | [~] A1-A5 编排完成（stages_gpu）；远程待跑 |
-| W6 对齐开源 | GRPO reward 冒烟 + 技术报告 + README | R5: GRPO + 最终数字 | GRPO Δ 如实报告（正负都分析）；仓库可复现 | [~] GRPO 冒烟通过（trl 0.29）；技术报告待主表出来后写 |
+| W1 数据 | 下载脚本 + 统计脚本（3 候选数据集） | CPU 脚本：下载/清洗/切分/统计/自动决策 | 主数据集决策入日志（含 S1-S4 标准逐项判定） | [~] 本地：schema 实测验证 + 自动决策代码 + 合成 fixture 单测；锚点阶段在 GPU 脚本（默认快速档关闭） |
+| W2 语义ID | RQ-VAE 训练/量化/诊断/dedup + 双协议分配 + 泄漏检查测试 | GPU 脚本：encode_main → sid_main | 冲突率→0；码本利用率报告；诊断一页纸 | [~] 代码全就绪（_train_sid/诊断/持久化）；远程待跑 |
+| W3 生成召回 | 序列构造/模板/SFT 循环 + trie 约束 beam + 生成式 all-rank 评测 | GPU 脚本：sft_main（+seeds 完整档）+ 评测 | 合法率 100%；loss 收敛；验证集 Recall@10 出初值 | [~] tiny-gpt2 集成测试跑通约束解码（BPE 真实路径）；远程待跑 |
+| W4 基线 | RecBole 集成（同切分校验、mode=full）+ 主表脚本 | CPU 脚本：recbole_baselines；GPU 脚本：sft_seeds | 主表完整（R@{5,10,20}/N@{5,10,20}/合法率/ILD） | [~] run_recbole.py（LS 切分对账）+ master_table 聚合完成；远程待跑 |
+| W5 消融 | 分桶 + 消融编排脚本 | GPU 脚本：a1/a2/a3/a4 | 消融表完整，每组一个结论句 | [~] A1-A5 编排完成（stages_gpu）；远程待跑 |
+| W6 对齐开源 | GRPO reward 冒烟 + 技术报告 + README | GPU 脚本：grpo → master_table | GRPO Δ 如实报告（正负都分析）；仓库可复现 | [~] GRPO 冒烟通过（trl 0.29）；技术报告待主表出来后写 |
 
 **远程执行形态已按 D11 重构**：R1-R5 收敛为 `run_cpu_prep.sh`（CPU 模式）+ `run_gpu_all.sh`（GPU 模式）两个一键脚本，阶段间 marker 断点续跑。
 
@@ -82,23 +82,20 @@
 | D11 | 2026-12-09 | 远程交付形态改为「两脚本」：run_cpu_prep.sh（CPU 模式：数据下载/清洗/切分/统计/自动决策/模型预下载/RecBole 基线）+ run_gpu_all.sh（GPU 模式：锚点→编码→SID→SFT→消融→GRPO→主表） | 用户明确要求 clone 后两键跑完；远程会话从 R1-R5 收敛为 CPU+GPU 两阶段，阶段间用 marker 文件幂等续跑；所有指标落 results/ 目录（简历量化数字 + 面试追问证据链） | 原 R1-R5 五次会话（对用户操作负担大） |
 | D12 | 2026-12-09 | 数据源实测确认：MicroLens-1M（pairs.csv 240MB + title.csv 8MB，中文标题）为主候选；100K（18MB+1MB，英文标题）次之；KuaiRand-Pure（zenodo 45MB）兜底。下载门户 recsys.westlake.edu.cn 直连可用 | curl 实测文件大小与 schema；本地只留 256KB/文件样本做 schema 参考，数据本体由远程 CPU 脚本下载（不占本地） | Google Drive 分发（已被官方自建门户替代）；KuaiRand-27K 全量 9.4GB（过大，Pure 版兜底即可） |
 | D13 | 2026-12-09 | GRPO rollouts 不加 trie 约束，改用合法性感知奖励（非法 SID 扣分） | trl GRPOTrainer 对 prefix_allowed_tokens_fn 的透传无稳定保证；SFT 后模型输出合法形态已近 100%，奖励项可纠偏；约束解码保留在评测侧（合法率仍 100%） | 在 RL rollout 内嵌约束（与 trl 耦合过深，工程风险高） |
-| D14 | 2026-12-10 | 双预算档：完整档 pipeline.yaml（~15-30 卡时）+ 快速档 pipeline_fast.yaml（~4-5h，`run_gpu_all.sh --fast`） | 用户要求压到 4-5h。快速档只砍统计强度与扫描密度（SFT 1 epoch + 40 万样本上限 + 历史长 10 + 评测采样 5K 用户 + 砍 seed 复跑用 bootstrap CI + A3 网格 4→1 + A4 扫 {10,20} + GRPO 60 步 + 锚点默认关），红线（all-rank/时间切分/合法率/泄漏）一项不砍；采样用固定 seed 可复现 | 只保留单一完整档（超预算）；砍掉消融（丢核心区分度） |
+| D14 | 2026-12-10 | 双预算档：完整档 pipeline.yaml（~15-30 卡时）+ 快速档 pipeline_fast.yaml（~4-5h，`run_gpu_all.sh --fast`） | 用户要求压到 4-5h。快速档只砍统计强度与扫描密度（SFT 1 epoch + 40 万样本上限 + 历史长 10 + 评测采样 5K 用户 + 砍 seed 复跑用 bootstrap CI + A3 网格 4→2（[3,256] 保作 A1/A2/A5 对照点 + [4,256] 扫描点）+ A4 扫 {10,20} + GRPO 60 步 + 锚点默认关），红线（all-rank/时间切分/合法率/泄漏）一项不砍；采样用固定 seed 可复现 | 只保留单一完整档（超预算）；砍掉消融（丢核心区分度） |
 
 ---
 
-## 四、远程会话记录
+## 四、远程执行记录（两脚本形态，D11）
 
-> 每次租卡一条记录：日期/平台/时长/跑了什么/产物/回传物/卡时消耗。
+> 每次远程运行一条记录：日期/时长/档位（完整/快速）/跑了什么/回传物。
 
-| # | 日期 | 平台 | 时长 | 内容 | 产物（远程） | 回传（本地 reports/） | 状态 |
+| # | 日期 | 脚本 | 档位 | 时长 | 内容 | 回传（本地） | 状态 |
 |---|---|---|---|---|---|---|---|
-| R1 | — | — | — | — | — | — | [ ] |
-| R2 | — | — | — | — | — | — | [ ] |
-| R3 | — | — | — | — | — | — | [ ] |
-| R4 | — | — | — | — | — | — | [ ] |
-| R5 | — | — | — | — | — | — | [ ] |
+| 1 | — | run_cpu_prep.sh | — | — | — | — | [ ] |
+| 2 | — | run_gpu_all.sh | — | — | — | — | [ ] |
 
-**远程会话 SOP**：① 本地冒烟全绿 → ② `scripts/remote/preflight.sh` 自检（GPU/磁盘/依赖/数据）→ ③ tmux 里一键入口脚本 → ④ 结果 JSON/CSV + 曲线回传 → ⑤ 本表登记 + PLAN.md 勾选。远程只跑「本地已验证逻辑 + 真实规模数据」，绝不在远程调试新逻辑。
+**远程执行 SOP**：① 本地冒烟全绿 → ② `preflight.sh` 自检（GPU/磁盘/依赖/数据）→ ③ tmux 里一键脚本（`--fast` 快速档 / 默认完整档）→ ④ 结果 JSON/CSV + 曲线回传（`rsync`）→ ⑤ 本表登记 + 状态表勾选。远程只跑「本地已验证逻辑 + 真实规模数据」，绝不在远程调试新逻辑（红线 6）；中断后重跑脚本，已完成阶段自动跳过。
 
 ---
 

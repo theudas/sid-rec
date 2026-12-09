@@ -73,8 +73,8 @@ def test_prepare_dataset_end_to_end(sample_dir, tmp_path_factory):
     stats = prepare_dataset(sample_dir, out, kind="microlens", min_user_len=3, min_item_inter=1)
     assert (out / "items.parquet").exists()
     assert (out / "inter_train.parquet").exists()
-    assert (out / "recbole/sidrec.inter").exists()
-    inter_head = (out / "recbole/sidrec.inter").read_text().splitlines()
+    assert (out / "recbole_data/sidrec/sidrec.inter").exists()  # RecBole 约定：{data_path}/{dataset}/{dataset}.inter
+    inter_head = (out / "recbole_data/sidrec/sidrec.inter").read_text().splitlines()
     assert inter_head[0] == "user_id:token\titem_id:token\ttimestamp:float"
     assert stats["n_users"] == 2 and stats["n_items_with_text"] >= 5
     assert "raw_md5" in stats and "pairs.csv" in stats["raw_md5"]

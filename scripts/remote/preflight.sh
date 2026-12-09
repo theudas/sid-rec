@@ -46,7 +46,7 @@ else
 fi
 
 if [ "${1:-}" = "--with-vllm" ]; then
-  echo "== 6. vLLM（R2+ 会话需要）=="
+  echo "== 6. vLLM（GPU 阶段需要）=="
   if .venv/bin/python -c "import vllm" >/dev/null 2>&1; then
     ok "vllm 可导入：$(.venv/bin/python -c 'import vllm; print(vllm.__version__)')"
   else
@@ -57,7 +57,7 @@ fi
 echo ""
 if [ "$FAIL" -eq 0 ]; then
   echo "preflight 通过。建议在 tmux 中启动一键脚本，例如："
-  echo "  tmux new -s r2 'bash scripts/remote/run_r2_encoding.sh 2>&1 | tee logs_r2.txt'"
+  echo "  tmux new -s gpu -d 'bash scripts/remote/run_gpu_all.sh --fast 2>&1 | tee logs_gpu.txt'"
 else
   echo "preflight 未通过，修复后重试（不要带病开跑——省卡时红线）。"
   exit 1

@@ -11,10 +11,14 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
+.venv*/
 venv*/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+
+# 运行日志（tee 产物）
+logs_*.txt
 
 # 环境与编辑器
 .env

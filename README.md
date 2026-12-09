@@ -1,6 +1,6 @@
 # sid-rec：基于 LLM 语义 ID 的生成式召回系统
 
-单卡 A100 · 约 6 周 · 独立完成 · 开源。
+单卡 A100 · 独立完成 · 开源。
 
 **Pipeline**：短视频 item（标题/文本）→ Qwen3-Embedding 编码 → RQ-VAE 残差量化为层级语义 ID（推荐大模型的 tokenizer）→ Qwen2.5-1.5B 全参 SFT 自回归生成下一个 item 的语义 ID（生成式召回）→ trie 约束 beam 解码 → GRPO 偏好对齐。
 
@@ -42,7 +42,7 @@ tmux new -s gpu -d 'bash scripts/remote/run_gpu_all.sh --fast 2>&1 | tee logs_gp
 （Recall/NDCG@{5,10,20,50}、MRR、ILD、覆盖率、合法率、延迟 P50/P99、吞吐、冷启动分桶、
 消融 A1-A5、GRPO 前后对比、3 seed mean±std + bootstrap 95% CI）。
 
-远程 A100（R1-R5 会话）：见 `scripts/remote/`，先跑 `preflight.sh` 自检。
+远程 A100（CPU/GPU 两阶段一键脚本）：见 `scripts/remote/`，先跑 `preflight.sh` 自检。
 
 ## 目录
 
@@ -56,7 +56,7 @@ src/
   decoding/  trie 构建、约束 beam search
   train/     SFT、GRPO
   eval/      all-rank 评测、冷启动分桶、消融编排、延迟
-scripts/     local/（本地入口）+ remote/（R1-R5 一键脚本）
+scripts/     local/（本地入口）+ remote/（CPU/GPU 两阶段一键脚本 + RecBole 运行器 + preflight）
 reports/    诊断、主表、训练曲线、fact_check
 tests/      单元 + 集成冒烟
 ```

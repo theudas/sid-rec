@@ -129,6 +129,35 @@ def build_master_table(results_dir: str | Path) -> dict:
             d = (g - main_r10) / max(abs(main_r10), 1e-9)
             conclusions.append(f"GRPO 相对 SFT：Recall@10 {main_r10:.4f} → {g:.4f}（{d:+.1%}）")
 
+    # A3：码本 (L,K) 内部比较（快速档网格 [3,256] vs [4,256]，完整档四点）
+    st = _read_stage(results, "a3_codebook")
+    grid = (st or {}).get("metrics", {}).get("grid", {})
+    pts = sorted(
+        ((tag, m["Recall@10"], m.get("sid", {}).get("diagnostics", {}).get("collision_rate"))
+         for tag, m in grid.items()),
+        key=lambda x: x[1], reverse=True,
+    )
+    if len(pts) >= 2:
+        (t_best, r_best, c_best), (t_worst, r_worst, _) = pts[0], pts[-1]
+        col_str = f"，冲突率 {c_best:.1%}" if c_best is not None else ""
+        conclusions.append(
+            f"A3 码本扫描：{t_best} 最优 Recall@10 {r_best:.4f} vs {t_worst} {r_worst:.4f}"
+            f"（{r_best - r_worst:+.4f} 绝对）{col_str}——容量与冲突率的 trade-off"
+        )
+
+    # A4：beam 宽度 trade-off（召回 vs 延迟/多样性）
+    a4 = _read_stage(results, "a4_beam")
+    sweep = (a4 or {}).get("metrics", {}).get("sweep", {})
+    if len(sweep) >= 2 and main_r10 is not None:
+        small_b = min(sweep.keys(), key=lambda k: int(k.replace("beam", "")))
+        big_b = max(sweep.keys(), key=lambda k: int(k.replace("beam", "")))
+        s_r, b_r = sweep[small_b]["Recall@10"], sweep[big_b]["Recall@10"]
+        s_p, b_p = sweep[small_b]["latency_p99_ms"], sweep[big_b]["latency_p99_ms"]
+        conclusions.append(
+            f"A4 beam：{small_b} → {big_b} Recall@10 {s_r:.4f} → {b_r:.4f}（{(b_r - s_r) / max(s_r, 1e-9):+.1%}），"
+            f"P99 延迟 {s_p:.0f}ms → {b_p:.0f}ms（×{b_p / max(s_p, 1e-9):.1f}）——召回/延迟 trade-off"
+        )
+
     # 冷启动分桶（主模型）
     st = _read_stage(results, "sft_main")
     buckets = st["metrics"].get("cold_buckets", {}) if st else {}

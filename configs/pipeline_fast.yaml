@@ -71,7 +71,8 @@ baselines:
 ablations:
   a1_random_id: true
   a2_encoder: true
-  a3_codebook_grid: [[4, 256]]       # 完整档 [[2,256],[3,256],[4,256],[3,1024]]；[3,256] 由 A1 对照复用
+  # [3,256] = A1/A2/A5 的同骨干对照点（主 SID 配置），[4,256] = L 维度扫描点；完整档为四点
+  a3_codebook_grid: [[3, 256], [4, 256]]
   a3_max_test_users: 3000            # 消融评测采样（主评测 5000）
   a4_beam_sweep: true
   a5_scaling: true

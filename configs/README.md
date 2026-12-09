@@ -14,5 +14,8 @@ train:       # SFT：lr、epochs、batch、bf16、seed；GRPO：group、KL、奖
 eval:        # k_list、beam、all-rank、冷启动分桶、延迟测量
 ```
 
-当前文件：W0 阶段 mini_e2e 的参数内联在 `scripts/local/mini_e2e.py::CONFIG`（合成数据，
-无 config 必要）；第一个正式 YAML 在 W1 数据集决策后产生。
+当前文件：
+- `pipeline.yaml`：完整档（约 15-30 卡时：3 seed、3 epoch 全量样本、A3 四点、GRPO 200 步、锚点开）
+- `pipeline_fast.yaml`：快速档（约 4-5 GPU 小时，`run_gpu_all.sh --fast`，差异见 PLAN.md D14）
+
+`mini_e2e` 的参数仍内联在 `scripts/local/mini_e2e.py::CONFIG`（合成数据，无 config 必要）。

@@ -1,8 +1,8 @@
 # 项目蓝图：基于 LLM 语义 ID 的生成式召回系统（sid-rec）
 
-**定位**：单卡 A100 · 约 6 周 · 独立完成 · 开源
-**版本**：v1.0（2026-12-08）
-**用途**：本文件是项目的唯一事实来源（single source of truth），执行中的所有决策与变更记录在末尾「变更日志」。
+**定位**：单卡 A100 · 独立完成 · 开源
+**版本**：v1.2（2026-12-10）
+**用途**：本文件是项目的唯一事实来源（single source of truth），执行中的所有决策与变更记录在末尾「变更日志」，执行进度与决策细节见 `PLAN.md`。
 
 ---
 
@@ -115,16 +115,15 @@
 
 ## 4. 数据方案
 
-### 4.1 主数据集（W1 决策点，候选如下）
+### 4.1 主数据集（决策已由 CPU 阶段脚本按以下标准自动执行，实测记录入 PLAN.md D12）
 
-| 候选 | 规模（调研快照） | 特点 | 风险 |
-|---|---|---|---|
-| A：MicroLens-100K | 10 万级交互子集；含标题/封面/音频及官方多模态特征 | 短视频域、多模态文本可用 | 需核实用户数与 item 池规模 |
-| B：KuaiRand-27K 采样子集 | 27,285 用户、3.22 亿交互、3200 万视频、12 种反馈信号 | 快手域、含视频 caption | item 池过大，需采样 |
-| C：KuaiRec | 1,411 用户 × 3,327 视频，全观测矩阵 | 小而干净，适合分析/可视化 | 用户数太少，不适合主实验 |
+| 优先级 | 候选 | 规模（2026-12-09 实测） | 特点 | 风险 |
+|---|---|---|---|---|
+| A：MicroLens-1M | 交互 ~100 万 + 中文标题（pairs.csv 240MB + title.csv 8MB，西湖门户直连） | 短视频域、中文原文标题 | 分发服务器偶发限速 |
+| B：MicroLens-100K | 交互 ~10 万 + 英文标题（18MB + 1MB） | 同域小子集 | 英文标题为翻译版 |
+| C：KuaiRand-Pure | 随机曝光日志 + caption（zenodo 45MB） | 快手域 | caption 覆盖率低，须实测 |
 
-**选择标准**：用户数 ≥1 万（保证序列模型训练/测试切分）· item 池 1 万–50 万（RQ-VAE 可全量处理）· 文本字段可用（平均长度 ≥10 词）。
-W1 同时下载候选 A/B，跑统计脚本后按标准选定，决策与理由记入变更日志。
+**选择标准**（`src/data/stats.py` 自动判定）：用户数 ≥1 万 · item 池 1 万–50 万 · 滤波后平均每用户交互 ≥5（密度）· 文本平均长度 ≥10。全部下载实测后按优先级取首个全过的候选；无全过者取违规最少并人工复核（记录进决策日志）。
 
 ### 4.2 协议锚点（必做，不二选）
 
@@ -143,9 +142,11 @@ W1 同时下载候选 A/B，跑统计脚本后按标准选定，决策与理由�
 
 ---
 
-## 5. 执行计划（W0–W6，含验收标准）
+## 5. 执行计划（W0–W6 里程碑，含验收标准）
 
-### W0（1–2 天）：环境
+**执行形态**（v1.2 起）：本地开发全程 CPU 冒烟验证（红线：远程只跑本地验证过的逻辑）；远程交付为两个一键脚本——`scripts/remote/run_cpu_prep.sh`（CPU 模式：数据下载/预处理/自动决策/模型预下载/RecBole 基线）+ `scripts/remote/run_gpu_all.sh`（GPU 模式：锚点→编码→SID→SFT→消融→GRPO→主表）。阶段间 marker 断点续跑；双预算档：完整档 `configs/pipeline.yaml` 与快速档 `--fast`（约 4-5 GPU 小时，见 PLAN.md D14）。里程碑 W0-W6 是开发阶段划分，不含时间承诺。
+
+### W0：环境与地基
 - 环境：Python 3.10+、PyTorch、transformers、flash-attn、vLLM、RecBole（独立 env，版本固定）
 - 下载：Qwen3-Embedding-0.6B、Qwen2.5-0.5B/1.5B、Amazon Beauty 处理脚本、候选数据集
 - 跑通 EdoardoBotta 仓库 README 示例
@@ -194,9 +195,10 @@ W1 同时下载候选 A/B，跑统计脚本后按标准选定，决策与理由�
 
 ## 7. GRPO 对齐设计（W6）
 
-- 奖励：`r = 1[hit@beam] − λ·rank_penalty + 格式合规项`（生成 beam-50 取 top-16 为一个 group，参考 MiniOneRec 配方）
+- 框架：TRL GRPOTrainer（单卡友好、自定义奖励，见 PLAN.md D07/D13）；超参参考 MiniOneRec 配方
+- 奖励：`r = 1[completion==目标SID] + 0.2·合法格式 − 0.5·非法SID − 0.01·超长`（rollout 不加 trie 约束——trl 对约束透传无稳定保证，SFT 后合法形态已近 100%，奖励项可纠偏；约束解码保留在评测侧，合法率仍 100%）
 - KL 系数 0.01 起步；记录 reward / KL / entropy / response length 四条曲线（正好呼应后训练方向面试考点：熵坍塌、reward hacking 的识别与处置）
-- 失败预案：GRPO 不稳（KL 爆、reward 崩）→ 降 lr / 回滚 checkpoint / 缩小 group；**W5 之前的主线成果已完整，GRPO 失败不影响项目交付**
+- 失败预案：GRPO 不稳（KL 爆、reward 崩）→ 降 lr / 回滚 checkpoint / 缩小 group；**主线成果已完整，GRPO 失败不影响项目交付**
 
 ## 8. 实验记录规范
 
@@ -208,7 +210,7 @@ W1 同时下载候选 A/B，跑统计脚本后按标准选定，决策与理由�
 
 ## 9. 简历最终写法（数字以实测替换，不可编造）
 
-> **基于 LLM 语义 ID 的生成式召回系统**（独立完成，单卡 A100，6 周）：以 Qwen3-Embedding 编码短视频内容，经 RQ-VAE 量化为层级语义 ID（冲突率降至 0，码本利用率 X%）；Qwen2.5-1.5B 全参 SFT + trie 约束 beam 解码实现生成式召回，〔主数据集〕全量排序协议下 Recall@10 较 SASRec 基线 +X%；**冷启动 item（训练期交互<10）切片提升 X×**（语义 ID 内容共享 codeword 效应）；消融：LLM embedding vs SentenceT5 +X%、语义 ID vs 随机 ID +Y%、码本规模与 beam-多样性的 trade-off 曲线；GRPO rank-aware 奖励相对 SFT 再 +Z%；代码与训练报告开源（附链接）。
+> **基于 LLM 语义 ID 的生成式召回系统**（独立完成，单卡 A100）：以 Qwen3-Embedding 编码短视频内容，经 RQ-VAE 量化为层级语义 ID（冲突率降至 0，码本利用率 X%）；Qwen2.5-1.5B 全参 SFT + trie 约束 beam 解码实现生成式召回，〔主数据集〕全量排序协议下 Recall@10 较 SASRec 基线 +X%；**冷启动 item（训练期交互<10）切片提升 X×**（语义 ID 内容共享 codeword 效应）；消融：LLM embedding vs SentenceT5 +X%、语义 ID vs 随机 ID +Y%、码本规模与 beam-多样性的 trade-off 曲线；GRPO rank-aware 奖励相对 SFT 再 +Z%；代码与训练报告开源（附链接）。
 
 ---
 
@@ -255,9 +257,9 @@ W1 同时下载候选 A/B，跑统计脚本后按标准选定，决策与理由�
 - QwenLM/Qwen3-Embedding — https://github.com/QwenLM/Qwen3-Embedding
 
 **数据集**
-- MicroLens（短视频，全量 10 亿交互/100 万视频；用 100K 子集）— https://github.com/westlake-repl/MicroLens
-- KuaiRand — https://github.com/chongminggao/KuaiRand ；KuaiRec — https://github.com/chongminggao/KuaiRec
-- Amazon Reviews 2023（Beauty/Sports/Toys 处理脚本）— https://github.com/hyp1231/AmazonReviews2023
+- MicroLens（短视频，全量约 1760 万交互/3.5 万用户/100 万视频【2026-12-10 修正，原调研快照的"10 亿交互"系误录】；主线用 1M 子集，下载门户 https://recsys.westlake.edu.cn/ ）— https://github.com/westlake-repl/MicroLens
+- KuaiRand（Pure 版 45MB，zenodo）— https://github.com/chongminggao/KuaiRand ；KuaiRec — https://github.com/chongminggao/KuaiRec
+- Amazon Reviews 2023（Beauty/Sports/Toys 处理脚本；锚点用 EdoardoBotta 自带 5-core Beauty）— https://github.com/hyp1231/AmazonReviews2023
 
 **论文**
 - TIGER arXiv:2305.05065 ｜ DSI arXiv:2202.06991 ｜ HSTU arXiv:2402.17152
@@ -302,5 +304,6 @@ sid-rec/
 
 ## 变更日志
 
+- v1.2（2026-12-10）：移除全部时间排期表述（定位/简历模板/W0 时长）；主数据集候选更新为实测三优先级（MicroLens-1M/100K、KuaiRand-Pure，替换原 100K/KuaiRand-27K/KuaiRec 方案）；执行计划改为「两脚本 + 双预算档」形态（CPU/GPU 各一个一键脚本、marker 断点续跑、完整档/快速档）；GRPO 设计与实现对齐（TRL、合法性感知奖励）。对应 PLAN.md D11-D14。
 - v1.1（2026-12-08）：补充第 15 节求职叙事；调研资料打包至 `调研报告/`（01/02 主领域全文、03 面试通用、04 其他方向摘要）。
 - v1.0（2026-12-08）：初版。算力基线单卡 A100 80G；主力骨干 Qwen2.5-1.5B；GRPO 为正式模块（W6）；主数据集待 W1 决策（MicroLens-100K vs KuaiRand）。
