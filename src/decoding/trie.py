@@ -68,9 +68,17 @@ def prefix_allowed_tokens_fn(trie: SIDTrie, sid_start_token_id: int, eos_token_i
             # prompt 里没有 <sid_start>（异常情况）：只允许开始生成
             return [sid_start_token_id]
         prefix = ids[start + 1 :]
+        if eos_token_id in prefix:
+            # transformers 4.5x 的 beam search 会对已 finalize（含 EOS）的死行继续调用约束函数；
+            # 返回 [eos] 让其无害地继续"生成"eos，beam scorer 会忽略这些行
+            return [eos_token_id]
         allowed = trie.allowed_next(prefix)
         if trie.is_complete(prefix):
             allowed = allowed | {eos_token_id}
+        if not allowed:  # 诊断信息：远程排障（正常不应触发）
+            import sys
+
+            print(f"[trie:ERROR] batch={batch_id} prefix_ids={prefix}（完整 ids 末 12 个：{ids[-12:]}）", file=sys.stderr)
         return sorted(allowed)
 
     return fn

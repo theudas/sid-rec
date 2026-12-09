@@ -16,12 +16,17 @@ from torch.utils.data import Dataset
 
 class SFTSidDataset(Dataset):
     def __init__(self, examples: list[dict], tokenizer, max_len: int = 512):
-        """examples: build_sft_examples 的输出（prompt 为 token 字符串列表，target 同）。"""
+        """examples: build_sft_examples 的输出（prompt/target 为 token 字符串列表）。
+
+        编码走 tokens_to_ids_via_text（与评测侧生成路径一致），input = [BOS] + prompt
+        + target + [EOS]，label 只保留 target + EOS（prompt-mask）。
+        """
+        from ..model.vocab import tokens_to_ids_via_text
+
         self.data = []
         for ex in examples:
-            prompt_ids = tokenizer.convert_tokens_to_ids(ex["prompt"])
-            target_ids = tokenizer.convert_tokens_to_ids(ex["target"])
-            # convert_tokens_to_ids 对未知 token 返回 unk；这里要求全部在词表内（构造时保证）
+            prompt_ids = tokens_to_ids_via_text(tokenizer, ex["prompt"])
+            target_ids = tokens_to_ids_via_text(tokenizer, ex["target"])
             input_ids = [tokenizer.bos_token_id] + prompt_ids + target_ids + [tokenizer.eos_token_id]
             labels = [-100] * (1 + len(prompt_ids)) + target_ids + [tokenizer.eos_token_id]
             input_ids, labels = input_ids[:max_len], labels[:max_len]
@@ -83,3 +88,9 @@ def train_sft(model, tokenizer, examples: list[dict], cfg: dict) -> None:
     trainer.train(resume_from_checkpoint=resume if resume else None)
     trainer.save_model(cfg["output_dir"])
     tokenizer.save_pretrained(cfg["output_dir"])
+    # loss/lr 曲线落盘（主表与训练曲线图的数据源）
+    import json as _json
+    from pathlib import Path as _P
+
+    _P(cfg["output_dir"]).mkdir(parents=True, exist_ok=True)
+    (_P(cfg["output_dir"]) / "trainer_log.json").write_text(_json.dumps(trainer.state.log_history))

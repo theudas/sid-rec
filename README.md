@@ -12,16 +12,34 @@
 - [PLAN.md](./PLAN.md)：执行计划活文档（进度/决策日志/远程会话记录/变更协议）
 - [调研报告/](./调研报告/)：立项调研（技术脉络/数据集/面经）
 
-## 快速开始（本地冒烟）
+## 快速开始（本地开发）
 
 ```bash
 uv sync                     # 主环境（本地 CPU 可跑；国内网络已配清华镜像见 uv.toml）
-uv run pytest               # 单元测试
-uv run python -m scripts.local.mini_e2e   # mini 端到端冒烟流水线（CPU <10min）
+uv run pytest               # 单元测试（含集成冒烟，全 CPU）
+uv run python -m scripts.local.mini_e2e   # mini 端到端冒烟流水线
 ```
 
 > 网络备注：若本机开了系统代理（如 Clash），uv 下载大文件可能极慢，加前缀 `NO_PROXY='*' uv sync`。
-> huggingface.co 直连被污染时，用 `export HF_ENDPOINT=https://hf-mirror.com`（远程脚本已内置）。
+> huggingface.co 直连被污染时，用 `export HF_ENDPOINT=https://hf-mirror.com`。
+
+## 远程服务器（两键跑完）
+
+```bash
+git clone <this-repo> && cd sid-rec
+
+# ① CPU 模式（数据下载/清洗/切分/统计/自动决策/模型预下载/RecBole 基线）
+tmux new -s cpu -d 'bash scripts/remote/run_cpu_prep.sh 2>&1 | tee logs_cpu.txt'
+
+# ② GPU 模式（锚点→编码→SID→SFT→消融→GRPO→主表；断点续跑，中断后重跑即可）
+tmux new -s gpu -d 'bash scripts/remote/run_gpu_all.sh 2>&1 | tee logs_gpu.txt'
+#   省卡时：bash scripts/remote/run_gpu_all.sh --skip-anchor / --skip grpo / --only sft_main
+```
+
+所有指标落 `results/`（每阶段一个 JSON，含 git commit + config + 数据版本 manifest）；
+最终主表 `results/master_table.{md,csv,json}` = 简历量化数字的唯一来源
+（Recall/NDCG@{5,10,20,50}、MRR、ILD、覆盖率、合法率、延迟 P50/P99、吞吐、冷启动分桶、
+消融 A1-A5、GRPO 前后对比、3 seed mean±std + bootstrap 95% CI）。
 
 远程 A100（R1-R5 会话）：见 `scripts/remote/`，先跑 `preflight.sh` 自检。
 

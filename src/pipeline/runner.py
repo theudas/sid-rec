@@ -69,7 +69,7 @@ class StageRunner:
             "git_commit": _git_commit(),
             "data_version": self.data_version,
             **self.extra_meta,
-            "metrics": metrics,
+            "metrics": fmt_jsonable(metrics),
         }
         out = self.results / f"{name}.json"
         out.write_text(json.dumps(manifest, ensure_ascii=False, indent=2, default=str))

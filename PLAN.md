@@ -23,12 +23,14 @@
 |---|---|---|---|---|
 | W0 环境 | uv 环境、依赖、scaffold、mini 端到端流水线、pytest | — | 依赖 import 通过；mini 流水线 CPU <10min 跑通且合法率 100%；pytest 全绿 | [x] 2026-12-08（mini 流水线 6.8s、合法率 100%、pytest 20/20；依赖 Python 3.12.14 + torch 2.11 + transformers 4.57.6） |
 | W0 核查 | fact_check.sh（仓库/checkpoint 存在性） | — | reports/fact_check.md 落盘，异常项进入风险看板 | [x] 2026-12-08 全部通过（7 仓库 + 4 checkpoint 均存在且活跃，star 数与调研报告一致） |
-| W1 数据 | 下载脚本 + 统计脚本（3 候选数据集） | R1: EdoardoBotta 示例 + Beauty 锚点全流程 | Beauty 指标与社区 ±20% 内；主数据集决策入日志 | [ ] |
-| W2 语义ID | RQ-VAE 训练/量化/诊断/dedup + 双协议分配 + 泄漏检查测试 | R2: vLLM 全量编码 → RQ-VAE 定稿 | 冲突率→0；码本利用率报告；诊断一页纸 | [ ] |
-| W3 生成召回 | 序列构造/模板/SFT 循环 + trie 约束 beam + 生成式 all-rank 评测 | R3: 1.5B SFT 主训练 + beam 扫描 | 合法率 100%；loss 收敛；验证集 Recall@10 出初值 | [ ] |
-| W4 基线 | RecBole 集成（同切分校验、mode=full）+ 主表脚本 | R4: SASRec/BERT4Rec + 0.5B + 3 seed | 主表完整（R@{5,10,20}/N@{5,10,20}/合法率/ILD） | [ ] |
-| W5 消融 | 分桶 + 消融编排脚本 | R4续: A1-A5 + 冷启动分桶 | 消融表完整，每组一个结论句 | [ ] |
-| W6 对齐开源 | GRPO reward 冒烟 + 技术报告 + README | R5: GRPO + 最终数字 | GRPO Δ 如实报告（正负都分析）；仓库可复现 | [ ] |
+| W1 数据 | 下载脚本 + 统计脚本（3 候选数据集） | R1: EdoardoBotta 示例 + Beauty 锚点全流程 | Beauty 指标与社区 ±20% 内；主数据集决策入日志 | [~] 本地：schema 实测验证 + 自动决策代码 + 合成 fixture 单测；远程并入 CPU 脚本 |
+| W2 语义ID | RQ-VAE 训练/量化/诊断/dedup + 双协议分配 + 泄漏检查测试 | R2: vLLM 全量编码 → RQ-VAE 定稿 | 冲突率→0；码本利用率报告；诊断一页纸 | [~] 代码全就绪（_train_sid/诊断/持久化）；远程待跑 |
+| W3 生成召回 | 序列构造/模板/SFT 循环 + trie 约束 beam + 生成式 all-rank 评测 | R3: 1.5B SFT 主训练 + beam 扫描 | 合法率 100%；loss 收敛；验证集 Recall@10 出初值 | [~] tiny-gpt2 集成测试跑通约束解码（BPE 真实路径）；远程待跑 |
+| W4 基线 | RecBole 集成（同切分校验、mode=full）+ 主表脚本 | R4: SASRec/BERT4Rec + 0.5B + 3 seed | 主表完整（R@{5,10,20}/N@{5,10,20}/合法率/ILD） | [~] run_recbole.py（LS 切分对账）+ master_table 聚合完成；远程待跑 |
+| W5 消融 | 分桶 + 消融编排脚本 | R4续: A1-A5 + 冷启动分桶 | 消融表完整，每组一个结论句 | [~] A1-A5 编排完成（stages_gpu）；远程待跑 |
+| W6 对齐开源 | GRPO reward 冒烟 + 技术报告 + README | R5: GRPO + 最终数字 | GRPO Δ 如实报告（正负都分析）；仓库可复现 | [~] GRPO 冒烟通过（trl 0.29）；技术报告待主表出来后写 |
+
+**远程执行形态已按 D11 重构**：R1-R5 收敛为 `run_cpu_prep.sh`（CPU 模式）+ `run_gpu_all.sh`（GPU 模式）两个一键脚本，阶段间 marker 断点续跑。
 
 远程会话预算（按中等 50-150 卡时规划）：R1 ≈ 3-5h · R2 ≈ 3-6h · R3 ≈ 8-15h · R4 ≈ 15-30h · R5 ≈ 5-15h。所有脚本支持 `--resume`，超预算可随时收缩到「很紧」档（砍 A3 网格、砍 seed、GRPO 视余额）。
 

@@ -1,0 +1,75 @@
+# sid-rec 全流水线主配置（CPU/GPU 两阶段共用；run 的可复现三要素 = 本文件 + git commit + 数据版本）
+
+data:
+  candidates: [microlens_1m, microlens_100k, kuairand_pure]   # 决策优先级（PLAN.md D03/D12）
+  min_user_len: 5        # 核心过滤：用户最少交互数（清洗期）
+  min_item_inter: 1      # 核心过滤：item 最少训练期交互数
+  max_history: 20        # SFT prompt 内历史长度上限
+
+encoding:
+  main_backend: vllm                 # 远程主线；本地冒烟用 st/mock
+  main_model: Qwen/Qwen3-Embedding-0.6B
+  ablation_encoder: sentence-transformers/sentence-t5-base   # A2 消融
+  instruct: "Instruct: Given a short video title/description, retrieve the video's content embedding.\nQuery: "
+  batch_size: 256
+  mrl_dim: null                      # null=1024 全维度；消融可设 512
+
+sid:
+  num_levels: 3          # L：语义 ID 层级（初扫 2/3/4，定稿进决策日志）
+  codebook_size: 256     # K：每层码本
+  hidden_dim: 512
+  epochs: 60
+  batch_size: 1024
+  lr: 0.001
+  commitment: 0.25
+  max_dedup: 32
+  protocol: p2           # p2=严格归纳（主）/ p1=传导式（对照），PLAN.md D02
+
+model:
+  main_backbone: Qwen/Qwen2.5-1.5B       # 主力（D06）
+  small_backbone: Qwen/Qwen2.5-0.5B      # A5 scaling + 消融骨干
+  max_len: 512
+
+train_sft:
+  epochs: 3
+  batch_size: 32
+  grad_accum: 2
+  lr: 0.0001
+  warmup_ratio: 0.03
+  logging_steps: 20
+  seed: 42
+  # 真实跑在 A100 上以 bf16 全参；本地冒烟自动降级 fp32
+
+train_grpo:
+  enabled: true
+  num_generations: 16        # group 大小（beam-50 取 top-16 的思想，rollout 用采样）
+  max_prompt_length: 384
+  max_completion_length: 12  # SID + dedup + 余量
+  beta: 0.01                 # KL 系数起步（蓝图 §7）
+  lr: 0.000001
+  steps: 200
+  per_device_batch: 16
+
+eval:
+  k_list: [5, 10, 20, 50]
+  main_beam: 50              # 覆盖 R@20 + GRPO 候选池（P6）
+  beam_sweep: [5, 10, 20]    # A4 消融
+  ild_k: 10
+  n_seeds: 3                 # 只跑主对比行（P4）
+  bootstrap_n: 1000          # 95% CI
+
+baselines:
+  models: [SASRec, BERT4Rec]
+  recbole_venv: .venv-recbole   # 独立 venv（D09）
+
+ablations:
+  a1_random_id: true         # 语义 ID vs 随机 ID
+  a2_encoder: true            # Qwen3-Embedding vs SentenceT5
+  a3_codebook_grid: [[2, 256], [3, 256], [4, 256], [3, 1024]]   # 0.5B 骨干（P4）
+  a4_beam_sweep: true
+  a5_scaling: true            # 0.5B vs 1.5B（自动：主配置即 1.5B，对照复用 a3 骨干）
+
+anchor:
+  enabled: true               # W1 协议锚点：EdoardoBotta Beauty（±20% 容差）
+  repo: https://github.com/EdoardoBotta/RQ-VAE-Recommender
+  gin_config: configs/decoder_amazon.gin

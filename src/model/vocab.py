@@ -49,10 +49,29 @@ def build_sid_special_tokens(num_levels: int, codebook_size: int, max_dedup: int
 
 
 def adapt_tokenizer(tokenizer, num_levels: int, codebook_size: int, max_dedup: int = 32):
-    """向任意 HF tokenizer 注入 SID 特殊 token（W3 主线用 Qwen2.5）。返回新增 token 数。"""
+    """向任意 HF tokenizer 注入 SID 特殊 token（W3 主线用 Qwen2.5）。返回新增 token 数。
+
+    Qwen2.5 无 bos_token、pad_token 可能缺失——训练/评测代码统一依赖 bos/eos/pad 三个
+    控制位，此处补齐：bos 缺失时用 eos 充当（仅作序列起始标记），pad 缺失时用 <extra_pad_0>。
+    """
     new_tokens = [t for t in build_sid_special_tokens(num_levels, codebook_size, max_dedup) if t not in tokenizer.get_vocab()]
     tokenizer.add_special_tokens({"additional_special_tokens": new_tokens})
+    if tokenizer.bos_token_id is None:
+        tokenizer.bos_token = tokenizer.eos_token
+    if tokenizer.pad_token_id is None:
+        tokenizer.add_special_tokens({"additional_special_tokens": ["<extra_pad_0>"]})
+        tokenizer.pad_token = "<extra_pad_0>"
     return len(new_tokens)
+
+
+def tokens_to_ids_via_text(tokenizer, toks: list[str]) -> list[int]:
+    """token 字符串列表 → id 列表（通用路径）。
+
+    走「空格连接成文本 → tokenizer 编码」而不是逐词映射：WordLevel 冒烟 tokenizer 与
+    Qwen BPE 行为一致——已注册的特殊 token（<sid_c0_5> 等）在 BPE 下仍编码为单个 id，
+    模板词则按各自 tokenizer 正常分词。训练与评测共用本函数保证一致。
+    """
+    return tokenizer(" ".join(toks), add_special_tokens=False)["input_ids"]
 
 
 # ---------- 本地冒烟用 WordLevel tokenizer ----------

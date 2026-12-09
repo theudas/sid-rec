@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# =============================================================================
+# sid-rec CPU 阶段一键脚本（在远程服务器的 CPU 模式下运行）
+#
+# 完成所有不需要 GPU 的工作：
+#   1. 环境装配（uv + 主环境依赖）
+#   2. 数据集下载（MicroLens-1M → 100K → KuaiRand-Pure 优先级，西湖门户直连）
+#   3. 清洗 → 时间 leave-one-out 切分 → 统计 → 入选标准自动决策
+#   4. HF 模型预下载（GPU 阶段零等待：Qwen3-Embedding/Qwen2.5/锚点 checkpoint）
+#   5. RecBole 基线（SASRec/BERT4Rec，独立 venv，CPU 可跑；数据大时耗时较长，可 --skip）
+#
+# 用法：
+#   bash scripts/remote/run_cpu_prep.sh                # 全部
+#   bash scripts/remote/run_cpu_prep.sh --skip-baselines  # 跳过 RecBole 基线（改到 GPU 阶段跑）
+#   断点续跑：直接重跑本脚本，已完成阶段自动跳过（marker 机制）
+#
+# 建议在 tmux 中运行：tmux new -s cpu -d 'bash scripts/remote/run_cpu_prep.sh 2>&1 | tee logs_cpu.txt'
+# =============================================================================
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+SKIP_BASELINES=0
+for arg in "$@"; do
+  case "$arg" in
+    --skip-baselines) SKIP_BASELINES=1 ;;
+    *) echo "未知参数：$arg"; exit 1 ;;
+  esac
+done
+
+echo "==== sid-rec CPU 阶段（$(date '+%F %T')）===="
+echo "工作目录：$(pwd)"
+
+# ---- 1. 环境装配 ----
+if ! command -v uv >/dev/null 2>&1; then
+  echo "[env] 安装 uv ..."
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+  export PATH="$HOME/.local/bin:$PATH"
+fi
+if [ ! -x .venv/bin/python ]; then
+  echo "[env] 创建主虚拟环境（Python 3.12）..."
+  uv sync --group dev
+else
+  echo "[env] 主环境已存在"
+fi
+export HF_ENDPOINT="${HF_ENDPOINT:-https://hf-mirror.com}"
+echo "[env] HF_ENDPOINT=$HF_ENDPOINT"
+
+# ---- 2-4. 数据下载 / 预处理 / 决策 / 模型预取 ----
+echo "---- 运行 CPU 阶段 ----"
+STAGE_ARGS=""
+if [ "$SKIP_BASELINES" = "1" ]; then
+  STAGE_ARGS="--only download_all prep_and_stats decide_dataset prefetch_models"
+fi
+uv run python -m src.pipeline.stages_cpu $STAGE_ARGS
+
+# ---- 5. RecBole 基线（独立 venv，D09）----
+if [ "$SKIP_BASELINES" = "0" ]; then
+  if [ ! -x .venv-recbole/bin/python ]; then
+    echo "[baselines] 创建 RecBole 独立 venv ..."
+    uv venv .venv-recbole
+    uv pip install --python .venv-recbole/bin/python "recbole==1.2.1"
+  fi
+  echo "[baselines] 运行 SASRec / BERT4Rec（CPU，数据量大时较久）..."
+  uv run python -m src.pipeline.stages_cpu --only recbole_baselines
+fi
+
+# ---- 汇总 ----
+echo ""
+echo "==== CPU 阶段完成（$(date '+%F %T')）===="
+echo "关键产物："
+ls -la results/*.json 2>/dev/null | head -20 || true
+echo ""
+echo "数据集决策：$(cat results/decide_dataset.json 2>/dev/null | head -c 600 || echo '未生成，检查日志')"
+echo ""
+echo "下一步：切到 GPU 模式（开机后同目录执行）："
+echo "  bash scripts/remote/run_gpu_all.sh"
