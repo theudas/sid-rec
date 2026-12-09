@@ -47,11 +47,11 @@ def leave_one_out_split(interactions: pd.DataFrame, min_len: int = 3) -> Split:
         train_rows.extend(rows[:-2])
         valid_rows.append(rows[-2])
         test_rows.append(rows[-1])
-    return Split(
-        train=pd.DataFrame(train_rows),
-        valid=pd.DataFrame(valid_rows),
-        test=pd.DataFrame(test_rows),
-    )
+
+    def _df(records: list[dict]) -> pd.DataFrame:
+        return pd.DataFrame(records, columns=["user", "item", "ts"])
+
+    return Split(train=_df(train_rows), valid=_df(valid_rows), test=_df(test_rows))
 
 
 def check_leakage(split: Split) -> None:

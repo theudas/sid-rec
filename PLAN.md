@@ -77,6 +77,9 @@
 | D08 | 2026-12-08 | 编码层双 backend（vllm=远程 / transformers=本地） | 本地无 CUDA 跑不了 vLLM，但接口必须一致以便无缝切换 | 只写 vLLM（本地无法冒烟） |
 | D09 | 2026-12-08 | RecBole 用独立 venv | 依赖与主环境（新 transformers）易冲突 | 同环境安装（版本地狱风险） |
 | D10 | 2026-12-08 | 包管理：uv + 清华镜像（uv.toml 已提交）；本机注意绕过系统代理（NO_PROXY='*'） | 本机 PyPI 直连超时、uv 走 macOS 系统代理（localhost:7897）下载大文件极慢；镜像直连 0.4s 可用。后续 uv 命令一律带 NO_PROXY='*' 前缀 | pypi.org 直连；走系统代理 |
+| D11 | 2026-12-09 | 远程交付形态改为「两脚本」：run_cpu_prep.sh（CPU 模式：数据下载/清洗/切分/统计/自动决策/模型预下载/RecBole 基线）+ run_gpu_all.sh（GPU 模式：锚点→编码→SID→SFT→消融→GRPO→主表） | 用户明确要求 clone 后两键跑完；远程会话从 R1-R5 收敛为 CPU+GPU 两阶段，阶段间用 marker 文件幂等续跑；所有指标落 results/ 目录（简历量化数字 + 面试追问证据链） | 原 R1-R5 五次会话（对用户操作负担大） |
+| D12 | 2026-12-09 | 数据源实测确认：MicroLens-1M（pairs.csv 240MB + title.csv 8MB，中文标题）为主候选；100K（18MB+1MB，英文标题）次之；KuaiRand-Pure（zenodo 45MB）兜底。下载门户 recsys.westlake.edu.cn 直连可用 | curl 实测文件大小与 schema；本地只留 256KB/文件样本做 schema 参考，数据本体由远程 CPU 脚本下载（不占本地） | Google Drive 分发（已被官方自建门户替代）；KuaiRand-27K 全量 9.4GB（过大，Pure 版兜底即可） |
+| D13 | 2026-12-09 | GRPO rollouts 不加 trie 约束，改用合法性感知奖励（非法 SID 扣分） | trl GRPOTrainer 对 prefix_allowed_tokens_fn 的透传无稳定保证；SFT 后模型输出合法形态已近 100%，奖励项可纠偏；约束解码保留在评测侧（合法率仍 100%） | 在 RL rollout 内嵌约束（与 trl 耦合过深，工程风险高） |
 
 ---
 
