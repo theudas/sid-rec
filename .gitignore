@@ -1,7 +1,9 @@
 # 数据与产物（大文件不进 git，版本用 DATA_VERSION.md + checksums 管理）
-data/
-checkpoints/
-runs/
+# 注意：目录规则必须带根锚点（/data/ 而非 data/），否则会匹配任意层级同名目录，
+# 曾因此把 src/data/ 源码模块整体排除出 git（已修复于 2026-12-11）
+/data/
+/checkpoints/
+/runs/
 *.pt
 *.ckpt
 *.safetensors
@@ -28,7 +30,7 @@ logs_*.txt
 
 # 实验产物中可再生的部分（曲线图保留，原始 log 不进）
 reports/**/*.log
-tensorboard/
+/tensorboard/
 
 # ZCode 编辑器产物
 .zcode/
