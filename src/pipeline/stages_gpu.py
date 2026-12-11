@@ -121,6 +121,15 @@ def _run_sft_variant(ctx: dict, tag: str, backbone: str, sid_table: SIDTable, sp
         print(f"[{tag}] 训练样本采样：{max_ex}/{n_full}")
     out_dir = Path(ctx["runs_dir"]) / tag
     tcfg.update({"output_dir": str(out_dir)})
+    # 断点续跑（省卡时红线）：上次中断留下的 checkpoint-* 自动续，最坏损失 save_steps 步。
+    # trainer_log.json 由 train_sft 在训练完整结束后写入 = 上次已跑完，此时不续（保持 --force 重跑语义）。
+    # 改 SID 表/骨干/数据后旧 ckpt 不兼容：重跑前删 runs/<tag>/checkpoint-*。
+    if not (out_dir / "trainer_log.json").exists():
+        _ckpts = [p for p in out_dir.glob("checkpoint-*") if p.name.rsplit("-", 1)[-1].isdigit()]
+        if _ckpts:
+            latest = max(_ckpts, key=lambda p: int(p.name.rsplit("-", 1)[-1]))
+            tcfg["resume_from_checkpoint"] = str(latest)
+            print(f"[{tag}] 断点续跑：{latest.name}")
     t0 = time.time()
     train_sft(model, tokenizer, examples, tcfg)
     sft_wall = time.time() - t0

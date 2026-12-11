@@ -44,6 +44,7 @@ train_sft:
   lr: 0.0001
   warmup_ratio: 0.03
   logging_steps: 20
+  save_steps: 1000       # 按步存 ckpt：40 万样本 6250 步、约 30 分钟一份；中断重跑自动从最近 ckpt 续
   seed: 42
   gradient_checkpointing: false   # 显存贴脸时置 true（激活约减半，慢 2-3 成）；机型档见 pipeline_l40_48g.yaml / pipeline_a100_40g.yaml（D17）
 

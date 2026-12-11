@@ -46,6 +46,7 @@ train_sft:
   lr: 0.0001
   warmup_ratio: 0.03
   logging_steps: 20
+  save_steps: 1000       # 按步存 ckpt：约 30 分钟一份；中断重跑自动从最近 ckpt 续（与 fast 档同步）
   seed: 42
   gradient_checkpointing: true    # 40G 预防性开启；实测显存富余可置 false 提速 2-3 成
 
