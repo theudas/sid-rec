@@ -71,7 +71,7 @@ fi
 if [ ${#ONLY_ARGS[@]} -gt 0 ]; then
   ARGS="$ARGS --only ${ONLY_ARGS[*]}"
 fi
-uv run python -m src.pipeline.stages_gpu $ARGS
+PYTHONUNBUFFERED=1 uv run python -m src.pipeline.stages_gpu $ARGS
 
 # ---- 4. 汇总 ----
 echo ""

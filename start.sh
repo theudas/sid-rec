@@ -188,10 +188,17 @@ if [ "$FINISHED" = "no" ]; then
   echo "（已脱离会话，任务仍在后台跑；回来后重跑 bash start.sh 接回现场）"
 elif [ "$PHASE" = "cpu" ]; then
   echo "==== CPU 阶段会话结束 ===="
-  if [ -f results/decide_dataset.json ]; then
+  # 完成判定按 marker（而非单个 json 文件）：--skip-baselines 时期望 4 个，否则 5 个
+  EXPECT="download_all prep_and_stats decide_dataset prefetch_models"
+  if [ "$EXTRA" != "--skip-baselines" ]; then EXPECT="$EXPECT recbole_baselines"; fi
+  MISSING=""
+  for s in $EXPECT; do
+    if [ ! -f "results/stages/$s.done" ]; then MISSING="$MISSING $s"; fi
+  done
+  if [ -z "$MISSING" ] && [ -f results/decide_dataset.json ]; then
     echo "数据集决策："; head -c 400 results/decide_dataset.json; echo ""
   else
-    echo "× results/decide_dataset.json 未生成（流水线中途失败）；$LOG 末 40 行："
+    echo "× 未完成的阶段：$MISSING；$LOG 末 40 行："
     echo "--------------------------------------------------"
     tail -40 "$LOG" || true
     echo "--------------------------------------------------"

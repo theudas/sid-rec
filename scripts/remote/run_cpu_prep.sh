@@ -47,11 +47,11 @@ echo "[env] HF_ENDPOINT=$HF_ENDPOINT"
 
 # ---- 2-4. 数据下载 / 预处理 / 决策 / 模型预取 ----
 echo "---- 运行 CPU 阶段 ----"
-STAGE_ARGS=""
-if [ "$SKIP_BASELINES" = "1" ]; then
-  STAGE_ARGS="--only download_all prep_and_stats decide_dataset prefetch_models"
-fi
-uv run python -m src.pipeline.stages_cpu $STAGE_ARGS
+# recbole_baselines 依赖下方 section 5 先创建独立 venv（鸡生蛋）：主运行固定只跑
+# 前 4 阶段，recbole 一律由 venv 就绪后的专用调用执行。
+# PYTHONUNBUFFERED：管道下 stdout 默认块缓冲，曾致日志里 traceback 先于进度行出现（假序）。
+PYTHONUNBUFFERED=1 uv run python -m src.pipeline.stages_cpu \
+  --only download_all prep_and_stats decide_dataset prefetch_models
 
 # ---- 5. RecBole 基线（独立 venv，D09）----
 if [ "$SKIP_BASELINES" = "0" ]; then
