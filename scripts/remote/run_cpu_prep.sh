@@ -56,8 +56,10 @@ PYTHONUNBUFFERED=1 uv run python -m src.pipeline.stages_cpu \
 # ---- 5. RecBole 基线（独立 venv，D09）----
 if [ "$SKIP_BASELINES" = "0" ]; then
   # RecBole 1.2.1 依赖 ray<=2.6.3，其轮子最高支持 cp311（2026-12-11 租用机实测）→ venv 钉 3.11
-  # 判定按「recbole 可导入」而非「venv 存在」：半途而废的 venv（如 3.12 空壳）自动重建
-  if [ ! -x .venv-recbole/bin/python ] || ! .venv-recbole/bin/python -c "import recbole" >/dev/null 2>&1; then
+  # 判定按「全套依赖可导入且版本达标」而非「venv 存在」：半途或旧清单建的 venv（缺 pyarrow/
+  # pandas 3.x 等）自动重建——run_recbole.py 需要 pyarrow 读 parquet 对账、pandas<2.1 防 CoW
+  VENV_PROBE='import recbole, pyarrow, numpy, pandas; assert numpy.__version__ < "2" and pandas.__version__ < "2.1", (numpy.__version__, pandas.__version__)'
+  if [ ! -x .venv-recbole/bin/python ] || ! .venv-recbole/bin/python -c "$VENV_PROBE" >/dev/null 2>&1; then
     echo "[baselines] 创建 RecBole 独立 venv（Python 3.11）..."
     rm -rf .venv-recbole
     uv venv --python 3.11 .venv-recbole
