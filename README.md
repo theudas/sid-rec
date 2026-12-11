@@ -23,23 +23,24 @@ uv run python -m scripts.local.mini_e2e   # mini 端到端冒烟流水线
 > 网络备注：若本机开了系统代理（如 Clash），uv 下载大文件可能极慢，加前缀 `NO_PROXY='*' uv sync`。
 > huggingface.co 直连被污染时，用 `export HF_ENDPOINT=https://hf-mirror.com`。
 
-## 远程服务器（两键跑完）
+## 远程服务器（一键跑完）
 
 ```bash
 git clone <this-repo> && cd sid-rec
 
-# ① CPU 模式（数据下载/清洗/切分/统计/自动决策/模型预下载/RecBole 基线）
-tmux new -s cpu -d 'bash scripts/remote/run_cpu_prep.sh 2>&1 | tee logs_cpu.txt'
+bash start.sh          # ① CPU 模式：装环境/预检 → 数据下载→清洗→切分→决策→模型预取→RecBole 基线
+bash start.sh gpu      # ② GPU 模式：锚点→编码→SID→SFT→消融→GRPO→主表（断点续跑，中断后重跑即可）
 
-# ② GPU 模式（锚点→编码→SID→SFT→消融→GRPO→主表；断点续跑，中断后重跑即可）
-tmux new -s gpu -d 'bash scripts/remote/run_a800_80g.sh 2>&1 | tee logs_gpu.txt'
-#   机型入口（D17，均为快速档派生，参数透传）：
-#     run_a800_80g.sh  → A800/A100-80G（基准设计机型，约 4-5h）
-#     run_a100_40g.sh  → A100-PCIE-40G（SFT 降 batch 保有效 batch，约 6-9h）
-#     run_l40_48g.sh   → L40-48G（sm_89 零适配，GRPO 预防性 checkpointing，约 8-13h）
-#   通用入口：run_gpu_all.sh --fast / --config <path>；默认完整档约 15-30 卡时（3 seed + 全量消融 + 200 步 GRPO）
-#   省卡时：--skip-anchor / --skip grpo / --only sft_main（单阶段调试）
+# GPU 机型档位（D17，均为快速档派生，参数透传）：
+#   bash start.sh gpu a800_80g   A800/A100-80G（基准设计机型，约 4-5h）
+#   bash start.sh gpu a100_40g   A100-PCIE-40G（SFT 降 batch 保有效 batch，约 6-9h）
+#   bash start.sh gpu l40_48g    L40-48G（默认；sm_89 零适配，GRPO 预防性 checkpointing，约 8-13h）
+# 通用入口：run_gpu_all.sh --fast / --config <path>；默认完整档约 15-30 卡时（3 seed + 全量消融 + 200 步 GRPO）
+# 省卡时：--skip-anchor / --skip grpo / --only sft_main（单阶段调试）；CPU 跳基线：bash start.sh cpu --skip-baselines
 ```
+
+`start.sh`：裸机可用（自动装 tmux/git/curl/uv/Python 3.12 + 依赖），进度实时显示
+（tmux 附着模式，SSH 断线进程不死，重跑同一条命令接回现场），网络预检不通过时直接打印解决命令。
 
 所有指标落 `results/`（每阶段一个 JSON，含 git commit + config + 数据版本 manifest）；
 最终主表 `results/master_table.{md,csv,json}` = 简历量化数字的唯一来源
