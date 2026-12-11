@@ -23,7 +23,9 @@ def main() -> None:
     ap.add_argument("--model", required=True, choices=["SASRec", "BERT4Rec"])
     ap.add_argument("--data", required=True, help="RecBole 数据目录（含 sidrec.inter）")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--epochs", type=int, default=200)
+    ap.add_argument("--epochs", type=int, default=50,
+                    help="默认 50：MicroLens-1M 规模（99万序列×9万item）下 200 轮需 12h+，"
+                         "SASRec/BERT4Rec 类模型 50 轮已充分；要完整 200 轮显式传参")
     ap.add_argument("--topk", default="[5, 10, 20, 50]")
     args = ap.parse_args()
 
@@ -64,7 +66,7 @@ def main() -> None:
             "device": "cuda" if torch.cuda.is_available() else "cpu",
             "seed": 42,
             "show_progress": False,
-            "eval_step": 20,
+            "eval_step": 25,  # 配合 epochs=50：第 25/50 轮各评一次（full-sort 单次 10-20 分钟）
         },
     )
     init_logger(config)
