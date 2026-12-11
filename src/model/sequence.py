@@ -35,23 +35,20 @@ def leave_one_out_split(interactions: pd.DataFrame, min_len: int = 3) -> Split:
     """按时间 leave-one-out：每用户最后 1 条→test，倒数第 2 条→valid，其余→train。
 
     min_len：序列短于 min_len 的用户丢弃（无法同时训练+验证+测试）。
+    向量化实现（2026-12-11：1M 用户逐组循环为远程首跑卡顿主因，行为与逐组版逐字节一致，
+    契约见 tests/test_data_prep.py）。
     """
-    df = interactions.sort_values(["user", "ts"], kind="mergesort")
-    groups = df.groupby("user")
-    train_rows, valid_rows, test_rows = [], [], []
-    for user, g in groups:
-        n = len(g)
-        if n < min_len:
-            continue
-        rows = g.to_dict("records")
-        train_rows.extend(rows[:-2])
-        valid_rows.append(rows[-2])
-        test_rows.append(rows[-1])
-
-    def _df(records: list[dict]) -> pd.DataFrame:
-        return pd.DataFrame(records, columns=["user", "item", "ts"])
-
-    return Split(train=_df(train_rows), valid=_df(valid_rows), test=_df(test_rows))
+    df = interactions.sort_values(["user", "ts"], kind="mergesort").reset_index(drop=True)
+    df = df[["user", "item", "ts"]]
+    grp = df.groupby("user", sort=False)
+    size = grp["user"].transform("size")
+    rev = size - grp.cumcount() - 1  # 组内距末位偏移：0=最后一条（test）
+    keep = size >= min_len
+    return Split(
+        train=df[keep & (rev >= 2)].reset_index(drop=True),
+        valid=df[keep & (rev == 1)].reset_index(drop=True),
+        test=df[keep & (rev == 0)].reset_index(drop=True),
+    )
 
 
 def check_leakage(split: Split) -> None:

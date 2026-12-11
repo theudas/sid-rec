@@ -178,23 +178,31 @@ def prepare_dataset(
     if kind not in _LOADERS:
         raise ValueError(f"未知 kind：{kind}（可选 {list(_LOADERS)}）")
     inter, items = _LOADERS[kind](raw_dir, title_header=title_header)
+    print(f"[prep] {kind} 加载完成：{len(inter)} 交互，{len(items)} 有文本 item")
 
     inter2, items2 = clean_and_filter(inter, items, min_user_len=min_user_len, min_item_inter=min_item_inter)
+    print(f"[prep] 过滤完成：{len(inter2)} 交互（保留 {len(inter2) / max(len(inter), 1):.1%}），{len(items2)} item")
     split = leave_one_out_split(inter2, min_len=_SPLIT_MIN_LEN)
+    print(f"[prep] 切分完成：train {len(split.train)} / valid {len(split.valid)} / test {len(split.test)}")
     check_leakage(split)  # 红线 4：评测集与训练数据不得重叠，违例即炸
+    print("[prep] 泄漏检查通过")
 
     out_dir.mkdir(parents=True, exist_ok=True)
     items2.to_parquet(out_dir / "items.parquet")
     split.train.to_parquet(out_dir / "inter_train.parquet")
     split.valid.to_parquet(out_dir / "inter_valid.parquet")
     split.test.to_parquet(out_dir / "inter_test.parquet")
+    print(f"[prep] parquet 产物落盘 → {out_dir}")
 
     recbole_dir = out_dir / "recbole_data" / "sidrec"
     recbole_dir.mkdir(parents=True, exist_ok=True)
+    # 向量化写 .inter（2026-12-11：iterrows 逐行写千万行需 10 分钟级，to_csv 快两个数量级）
     with open(recbole_dir / "sidrec.inter", "w", encoding="utf-8") as f:
         f.write("user_id:token\titem_id:token\ttimestamp:float\n")
-        for _, r in inter2.iterrows():
-            f.write(f"{r['user']}\t{r['item']}\t{float(r['ts'])}\n")
+        inter2.assign(ts=inter2["ts"].astype(float))[["user", "item", "ts"]].to_csv(
+            f, sep="\t", header=False, index=False, lineterminator="\n"
+        )
+    print("[prep] recbole .inter 写入完成")
 
     n_users = int(split.train["user"].nunique())
     return {

@@ -39,6 +39,7 @@ def stage_prep_and_stats(ctx: dict) -> dict:
     for name in [n for n in cfg["candidates"] if (Path(ctx["raw_dir"]) / n).exists()]:
         spec = sources.CANDIDATES[name]
         raw = Path(ctx["raw_dir"]) / name
+        print(f"[prep] === 候选 {name}（{spec['kind']}）===")
         if name == "kuairand_pure" and not list(raw.rglob("*.csv")):
             out[name] = {"error": "解压后未找到 csv"}
             continue
