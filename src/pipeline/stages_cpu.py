@@ -107,8 +107,12 @@ def stage_recbole_baselines(ctx: dict) -> dict:
             capture_output=True, text=True, cwd=ctx["root"],
         )
         if r.returncode != 0:
+            stderr_tail = (r.stderr or "")[-1500:]
             (Path(ctx["results_dir"]) / f"baseline_{model.lower()}.stderr.txt").write_text(r.stderr[-20000:])
-            raise RuntimeError(f"{model} 基线失败，stderr 已存 results/")
+            raise RuntimeError(
+                f"{model} 基线失败（退出码 {r.returncode}）；子进程 stderr 末尾：\n{stderr_tail}\n"
+                f"（完整输出：results/baseline_{model.lower()}.stderr.txt）"
+            )
         metrics = json.loads((Path(ctx["results_dir"]) / f"baseline_{model.lower()}.json").read_text())
         out[model] = metrics
     return {"baselines": out}
