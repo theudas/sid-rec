@@ -34,6 +34,8 @@
 
 远程执行（D11/D14 两脚本形态）：**快速档约 4-5 GPU 小时**（`--fast`：编码 10min + SID 5min + SFT 主线 50min + 主评测 25min + 消融 ~1.5h + A4 35min + GRPO 1h）；**完整档约 15-30 卡时**（3 seed + 3 epoch 全量样本 + A3 四配置 + GRPO 200 步 + 锚点）。所有脚本断点续跑，超预算可从快速档结果上增量补跑完整档的任一阶段。
 
+机型适配（D17）：三卡（A800/A100 sm_80、L40 sm_89）代码零改动，按卡选入口脚本（`run_a800_80g.sh / run_a100_40g.sh / run_l40_48g.sh`）。上述耗时为 80G 口径；A100-40G 约 6-9h、L40 约 8-13h（吞吐约 80G 一半）。显存：SFT 主线 25-35G（48/80G 可容，40G 卡降 batch 16×accum 4 保有效 batch）；GRPO 蓝图估算 30-50G 为 <80G 卡唯一贴脸点（40G/48G 机型档已预防性开 `gradient_checkpointing`，OOM 兜底=纯 YAML 降 `per_device_batch`）；每个 run 的 results JSON 自带 `peak_gpu_mem_gb` 可实测校准。
+
 ---
 
 ## 二、动工前方案 Review 结论（2026-12-08）
@@ -85,6 +87,7 @@
 | D14 | 2026-12-10 | 双预算档：完整档 pipeline.yaml（~15-30 卡时）+ 快速档 pipeline_fast.yaml（~4-5h，`run_gpu_all.sh --fast`） | 用户要求压到 4-5h。快速档只砍统计强度与扫描密度（SFT 1 epoch + 40 万样本上限 + 历史长 10 + 评测采样 5K 用户 + 砍 seed 复跑用 bootstrap CI + A3 网格 4→2（[3,256] 保作 A1/A2/A5 对照点 + [4,256] 扫描点）+ A4 扫 {10,20} + GRPO 60 步 + 锚点默认关），红线（all-rank/时间切分/合法率/泄漏）一项不砍；采样用固定 seed 可复现 | 只保留单一完整档（超预算）；砍掉消融（丢核心区分度） |
 | D15 | 2026-12-11 | 事故修复与数据模块重建：.gitignore 目录规则加根锚点（`/data/` `/checkpoints/` `/runs/` `/tensorboard/`）；src/data（sources/prep/stats，~330 行）按已提交契约重写 | 根因：无锚点 `data/` 规则匹配任意层级同名目录，`src/data/` 源码模块被静默排除出 git（被 ignore 的文件不显示为 untracked，故 status 一直"干净"），开发机不可达后模块彻底丢失（行数对账：git 3087 vs 原 ~3400）。重建规格 = tests/test_data_prep.py 的 schema/边界断言 + stages_cpu.py 调用方式 + pipeline.yaml 参数，验收 5/5 + 两条集成冒烟全绿；数据源直链按官方门户与 zenodo 实测复核（100K 为 title_en.csv，印证 D12 英文标题；KuaiRand md5 校验值取自官方 README）。教训入库：目录 ignore 规则一律加根锚点 | 等开发机恢复取回原文件（阻塞远程排期，且坏 .gitignore 不修则复发） |
 | D16 | 2026-12-11 | RQ-VAE 确定性：`__init__` 与 `fit` 显式 `torch.manual_seed(seed)`；mini 冒烟报告同步重生成（合法率 100% 不变，指标同量级漂移属种子化后码本初始化变化） | 重建验证时发现 test_sid_core 顺序依赖性偶发失败：码本 `normal_` 初始化/`randperm`/死码重播种走全局 RNG 未接种，受同进程先前测试的 RNG 状态污染 → 码本坍塌 → dedup 超 32 抛错（全套跑挂、单测连过 5 次）。违反蓝图 §6"同一 seed 可复现"红线，且远程 A100 跑真实数据时有随机爆雷风险；沙盒全套 3 轮验证稳定。附带发现：test_grpo_smoke 在无 bf16 加速器的纯 CPU 环境会被 trl 0.29 的 bf16 默认值卡住（Mac MPS / A100 不受影响） | 只在测试里接种（治标，stages_gpu 直接构造 RQVAE 的流水线路径仍不可复现）；改局部 Generator（对已提交代码改动面大，收益同全局接种） |
+| D17 | 2026-12-11 | 机型适配三入口：`run_a800_80g.sh` / `run_l40_48g.sh` / `run_a100_40g.sh`（有什么卡跑什么脚本，参数透传）；新增 `gradient_checkpointing` 配置开关（SFT/GRPO，默认关=行为不变）；机型档均为快速档派生（L40 SFT 同基线+GRPO 开 ckpt；A100-40G SFT batch 16×accum 4+ckpt） | 用户实际可租机型在 A800-80G / A100-40G / L40-48G 间浮动；三卡（sm_80/sm_89）均原生支持 bf16/vLLM/SDPA，代码零改动，差异只在显存：SFT 1.5B 估 25-35G（40G 超需降 batch、48/80G 可容），GRPO 估 30-50G（<80G 卡贴脸需 checkpointing）；开关使远程降档纯 YAML 化（红线 6）。同步发现并行会话 D15/D16 已占用编号，本条顺延 | V100-32G（3 处 fp16 代码适配 + 15-25h，否决）；单机型硬编码（换卡即返工） |
 
 ---
 

@@ -32,8 +32,12 @@ git clone <this-repo> && cd sid-rec
 tmux new -s cpu -d 'bash scripts/remote/run_cpu_prep.sh 2>&1 | tee logs_cpu.txt'
 
 # ② GPU 模式（锚点→编码→SID→SFT→消融→GRPO→主表；断点续跑，中断后重跑即可）
-tmux new -s gpu -d 'bash scripts/remote/run_gpu_all.sh --fast 2>&1 | tee logs_gpu.txt'
-#   --fast = 快速档（约 4-5 小时）；默认完整档约 15-30 卡时（3 seed + 全量消融 + 200 步 GRPO）
+tmux new -s gpu -d 'bash scripts/remote/run_a800_80g.sh 2>&1 | tee logs_gpu.txt'
+#   机型入口（D17，均为快速档派生，参数透传）：
+#     run_a800_80g.sh  → A800/A100-80G（基准设计机型，约 4-5h）
+#     run_a100_40g.sh  → A100-PCIE-40G（SFT 降 batch 保有效 batch，约 6-9h）
+#     run_l40_48g.sh   → L40-48G（sm_89 零适配，GRPO 预防性 checkpointing，约 8-13h）
+#   通用入口：run_gpu_all.sh --fast / --config <path>；默认完整档约 15-30 卡时（3 seed + 全量消融 + 200 步 GRPO）
 #   省卡时：--skip-anchor / --skip grpo / --only sft_main（单阶段调试）
 ```
 
@@ -42,7 +46,7 @@ tmux new -s gpu -d 'bash scripts/remote/run_gpu_all.sh --fast 2>&1 | tee logs_gp
 （Recall/NDCG@{5,10,20,50}、MRR、ILD、覆盖率、合法率、延迟 P50/P99、吞吐、冷启动分桶、
 消融 A1-A5、GRPO 前后对比、3 seed mean±std + bootstrap 95% CI）。
 
-远程 A100（CPU/GPU 两阶段一键脚本）：见 `scripts/remote/`，先跑 `preflight.sh` 自检。
+远程 GPU 卡型（sm_80/sm_89 均零适配，CPU/GPU 两阶段一键脚本 + 机型入口）：见 `scripts/remote/`，先跑 `preflight.sh` 自检。
 
 ## 目录
 
