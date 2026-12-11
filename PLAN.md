@@ -83,6 +83,7 @@
 | D12 | 2026-12-09 | 数据源实测确认：MicroLens-1M（pairs.csv 240MB + title.csv 8MB，中文标题）为主候选；100K（18MB+1MB，英文标题）次之；KuaiRand-Pure（zenodo 45MB）兜底。下载门户 recsys.westlake.edu.cn 直连可用 | curl 实测文件大小与 schema；本地只留 256KB/文件样本做 schema 参考，数据本体由远程 CPU 脚本下载（不占本地） | Google Drive 分发（已被官方自建门户替代）；KuaiRand-27K 全量 9.4GB（过大，Pure 版兜底即可） |
 | D13 | 2026-12-09 | GRPO rollouts 不加 trie 约束，改用合法性感知奖励（非法 SID 扣分） | trl GRPOTrainer 对 prefix_allowed_tokens_fn 的透传无稳定保证；SFT 后模型输出合法形态已近 100%，奖励项可纠偏；约束解码保留在评测侧（合法率仍 100%） | 在 RL rollout 内嵌约束（与 trl 耦合过深，工程风险高） |
 | D14 | 2026-12-10 | 双预算档：完整档 pipeline.yaml（~15-30 卡时）+ 快速档 pipeline_fast.yaml（~4-5h，`run_gpu_all.sh --fast`） | 用户要求压到 4-5h。快速档只砍统计强度与扫描密度（SFT 1 epoch + 40 万样本上限 + 历史长 10 + 评测采样 5K 用户 + 砍 seed 复跑用 bootstrap CI + A3 网格 4→2（[3,256] 保作 A1/A2/A5 对照点 + [4,256] 扫描点）+ A4 扫 {10,20} + GRPO 60 步 + 锚点默认关），红线（all-rank/时间切分/合法率/泄漏）一项不砍；采样用固定 seed 可复现 | 只保留单一完整档（超预算）；砍掉消融（丢核心区分度） |
+| D15 | 2026-12-11 | 事故修复与数据模块重建：.gitignore 目录规则加根锚点（`/data/` `/checkpoints/` `/runs/` `/tensorboard/`）；src/data（sources/prep/stats，~330 行）按已提交契约重写 | 根因：无锚点 `data/` 规则匹配任意层级同名目录，`src/data/` 源码模块被静默排除出 git（被 ignore 的文件不显示为 untracked，故 status 一直"干净"），开发机不可达后模块彻底丢失（行数对账：git 3087 vs 原 ~3400）。重建规格 = tests/test_data_prep.py 的 schema/边界断言 + stages_cpu.py 调用方式 + pipeline.yaml 参数，验收 5/5 + 两条集成冒烟全绿；数据源直链按官方门户与 zenodo 实测复核（100K 为 title_en.csv，印证 D12 英文标题；KuaiRand md5 校验值取自官方 README）。教训入库：目录 ignore 规则一律加根锚点 | 等开发机恢复取回原文件（阻塞远程排期，且坏 .gitignore 不修则复发） |
 
 ---
 
