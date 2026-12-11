@@ -191,11 +191,24 @@ elif [ "$PHASE" = "cpu" ]; then
   if [ -f results/decide_dataset.json ]; then
     echo "数据集决策："; head -c 400 results/decide_dataset.json; echo ""
   else
-    echo "× results/decide_dataset.json 未生成 —— 排错看日志末 50 行：tail -50 $LOG"
+    echo "× results/decide_dataset.json 未生成（流水线中途失败）；$LOG 末 40 行："
+    echo "--------------------------------------------------"
+    tail -40 "$LOG" || true
+    echo "--------------------------------------------------"
+    echo "修复后重跑：bash start.sh（已完成阶段自动跳过）"
   fi
   echo "下一步：租用机切 GPU 模式后运行 bash start.sh gpu"
 else
   echo "==== GPU 阶段会话结束 ===="
+  if [ -f results/master_table.md ]; then
+    echo "主表："; head -20 results/master_table.md
+  else
+    echo "× 主表未生成（流水线中途失败）；$LOG 末 40 行："
+    echo "--------------------------------------------------"
+    tail -40 "$LOG" || true
+    echo "--------------------------------------------------"
+    echo "修复后重跑：bash start.sh gpu（已完成阶段自动跳过）"
+  fi
   echo "指标产物："; ls results/*.json 2>/dev/null | tail -10 || true
   echo "完整日志：$LOG"
 fi
