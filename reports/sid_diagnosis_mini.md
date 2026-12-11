@@ -8,8 +8,8 @@
 - level 1: 使用 3 个 codeword（18.8%）
 
 ## 冲突（消歧前）
-- full-code 冲突率：95.00%（114/120 个 item）
-- 唯一 tuple 数：30；需要 dedup 的 item：90
+- full-code 冲突率：92.50%（111/120 个 item）
+- 唯一 tuple 数：36；需要 dedup 的 item：84
 
 ## 前缀扇出
-- 前缀深度 1 后：mean=1.9 p50=2.0 max=3
+- 前缀深度 1 后：mean=2.2 p50=2.0 max=3

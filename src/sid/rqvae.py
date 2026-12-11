@@ -54,6 +54,10 @@ class RQVAE(nn.Module):
         self.codebook_size = codebook_size
         self.commitment = commitment
         self.seed = seed
+        # 确定性（D16）：码本 normal_ 初始化与 fit 内 randperm/死码重播种此前走全局
+        # RNG 且未接种子，导致 test_sid_core 顺序依赖性偶发失败（码本坍塌 → dedup
+        # 超 32）。同一 seed 必须可复现（蓝图 §6 统计规范红线），故两处显式接种。
+        torch.manual_seed(seed)
         self.encoder = nn.Sequential(
             nn.Linear(input_dim, hidden_dim), nn.GELU(), nn.Linear(hidden_dim, input_dim)
         )
@@ -111,6 +115,7 @@ class RQVAE(nn.Module):
         device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.to(device)
         x = x.to(device)
+        torch.manual_seed(self.seed)  # 确定性（D16）：__init__ 与 fit 间可能有其他 RNG 消耗
         if kmeans_init:
             # 一级码本用输入分布的 kmeans 初始化；深层级残差在训练中自适应
             self.codebooks[0].weight.data = kmeans(x, self.codebook_size, seed=self.seed).to(device)
