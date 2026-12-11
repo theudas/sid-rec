@@ -45,6 +45,7 @@ train_sft:
   warmup_ratio: 0.03
   logging_steps: 20
   seed: 42
+  gradient_checkpointing: false   # 显存贴脸时置 true（激活约减半，慢 2-3 成）；机型档见 pipeline_l40_48g.yaml / pipeline_a100_40g.yaml（D17）
 
 train_grpo:
   enabled: true
@@ -54,6 +55,7 @@ train_grpo:
   lr: 0.000001
   steps: 60              # 完整档 200
   per_device_batch: 16
+  gradient_checkpointing: false   # 蓝图估 GRPO 30-50G：<80G 卡请用机型档（已预防性置 true）；本基准档保持 80G 行为（D17）
 
 eval:
   k_list: [5, 10, 20, 50]

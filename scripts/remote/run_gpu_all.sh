@@ -12,12 +12,18 @@
 #   7. GRPO 对齐 + 前后对比
 #   8. 主表聚合 results/master_table.{md,csv,json}（简历量化数字唯一来源）
 #
-# 用法：
+# 用法（推荐直接用机型入口脚本，见下「机型适配」）：
 #   bash scripts/remote/run_gpu_all.sh                     # 完整档（pipeline.yaml，约 15-30 卡时）
 #   bash scripts/remote/run_gpu_all.sh --fast              # 快速档（pipeline_fast.yaml，约 4-5 小时）
+#   bash scripts/remote/run_gpu_all.sh --config <path>     # 机型适配档（见 configs/pipeline_*_*.yaml）
 #   bash scripts/remote/run_gpu_all.sh --skip-anchor       # 跳过锚点（省 GPU 时）
 #   bash scripts/remote/run_gpu_all.sh --skip grpo         # 跳过指定阶段
 #   bash scripts/remote/run_gpu_all.sh --only sft_main     # 只跑某阶段（调试）
+#
+# 机型适配（PLAN.md D17：有什么卡跑什么脚本；均为快速档派生，断点续跑语义相同，参数透传）：
+#   bash scripts/remote/run_a800_80g.sh    # A800/A100-80G（基准设计机型，约 4-5h）
+#   bash scripts/remote/run_a100_40g.sh    # A100-PCIE-40G（SFT 降 batch 保有效 batch，约 6-9h）
+#   bash scripts/remote/run_l40_48g.sh     # L40-48G（sm_89 零适配，GRPO 预防性 checkpointing，约 8-13h）
 #
 # 强烈建议 tmux：tmux new -s gpu -d 'bash scripts/remote/run_gpu_all.sh --fast 2>&1 | tee logs_gpu.txt'
 # =============================================================================
@@ -40,6 +46,7 @@ ONLY_ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --fast) CONFIG="configs/pipeline_fast.yaml" ;;
+    --config) shift; CONFIG="$1" ;;
     --skip-anchor) SKIP_ARGS+=("anchor_beauty") ;;
     --skip) shift; SKIP_ARGS+=("$1") ;;
     --only) shift; ONLY_ARGS+=("$1") ;;

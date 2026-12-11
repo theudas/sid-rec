@@ -1,0 +1,87 @@
+# 机型适配档：L40-48G（Ada sm_89，零代码适配）——派生自 pipeline_fast.yaml，仅 train 段按显存调整。
+# 依据（PLAN.md D17 / 蓝图 §3 显存估算）：
+#   - SFT 1.5B batch 64 估 25-35G，48G 可容 → 保持基线不动
+#   - GRPO 蓝图估算 30-50G，为 48G 卡唯一贴脸点 → 预防性开 gradient_checkpointing
+# 耗时：快速档约 8-13 GPU 小时（L40 bf16 181 TFLOPS / 带宽 864GB/s，吞吐约 A100 一半）。
+# OOM 兜底（纯 YAML，不改代码）：SFT 置 gradient_checkpointing: true 或 batch 32 + grad_accum 2；
+#   GRPO 降 per_device_batch 8 + num_generations 8（保持整除）。
+# 用法：bash scripts/remote/run_l40_48g.sh
+# 同步提醒：fast 档改动需同步本文件与 pipeline_a100_40g.yaml。
+
+data:
+  candidates: [microlens_1m, microlens_100k, kuairand_pure]
+  min_user_len: 5
+  min_item_inter: 1
+  max_history: 10        # 完整档 20 → 10（序列减半，SFT/评测提速约 2 倍）
+
+encoding:
+  main_backend: vllm
+  main_model: Qwen/Qwen3-Embedding-0.6B
+  ablation_encoder: sentence-transformers/sentence-t5-base
+  instruct: "Instruct: Given a short video title/description, retrieve the video's content embedding.\nQuery: "
+  batch_size: 256
+  mrl_dim: null
+
+sid:
+  num_levels: 3
+  codebook_size: 256
+  hidden_dim: 512
+  epochs: 40             # 完整档 60（RQ-VAE 收敛快，40 够）
+  batch_size: 1024
+  lr: 0.001
+  commitment: 0.25
+  max_dedup: 32
+  protocol: p2
+
+model:
+  main_backbone: Qwen/Qwen2.5-1.5B
+  small_backbone: Qwen/Qwen2.5-0.5B
+  max_len: 384
+
+train_sft:
+  epochs: 1              # 完整档 3
+  max_examples: 400000   # 完整档无上限
+  batch_size: 64         # 同 fast 基线（1.5B 全参估 25-35G，48G 有余量）
+  grad_accum: 1
+  lr: 0.0001
+  warmup_ratio: 0.03
+  logging_steps: 20
+  seed: 42
+  gradient_checkpointing: false   # OOM 时置 true：激活显存约减半，训练慢 2-3 成
+
+train_grpo:
+  enabled: true
+  num_generations: 16
+  max_completion_length: 12
+  beta: 0.01
+  lr: 0.000001
+  steps: 60              # 完整档 200
+  per_device_batch: 16
+  gradient_checkpointing: true    # 蓝图估 GRPO 30-50G，48G 唯一贴脸点 → 预防性开启（慢 2-3 成可接受）
+
+eval:
+  k_list: [5, 10, 20, 50]
+  main_beam: 50
+  beam_sweep: [10, 20]   # 完整档 [5,10,20]（50 由主评测出）
+  ild_k: 10
+  n_seeds: 1             # 完整档 3（seed 复跑砍掉，bootstrap CI 替代）
+  bootstrap_n: 1000
+  max_test_users: 5000   # 主评测采样；消融用下方覆盖
+
+baselines:
+  models: [SASRec, BERT4Rec]
+  recbole_venv: .venv-recbole
+
+ablations:
+  a1_random_id: true
+  a2_encoder: true
+  # [3,256] = A1/A2/A5 的同骨干对照点（主 SID 配置），[4,256] = L 维度扫描点；完整档为四点
+  a3_codebook_grid: [[3, 256], [4, 256]]
+  a3_max_test_users: 3000            # 消融评测采样（主评测 5000）
+  a4_beam_sweep: true
+  a5_scaling: true
+
+anchor:
+  enabled: false        # 快速档默认关（完整档开；约省 2-4h）
+  repo: https://github.com/EdoardoBotta/RQ-VAE-Recommender
+  gin_config: configs/decoder_amazon.gin

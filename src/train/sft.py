@@ -77,6 +77,9 @@ def train_sft(model, tokenizer, examples: list[dict], cfg: dict) -> None:
         logging_steps=cfg.get("logging_steps", 10),
         save_strategy="epoch",
         bf16=cfg.get("bf16", torch.cuda.is_available()),
+        # 防 OOM 配置开关（L40-48G 等显存贴脸场景，PLAN.md D15）：true 省激活显存、训练慢约 2-3 成。
+        # 默认 false = 与 A100 设计档行为完全一致；远程只改 YAML 不改代码（红线 6）
+        gradient_checkpointing=cfg.get("gradient_checkpointing", False),
         report_to=[],
         dataloader_num_workers=0,
         # 断点续跑（省卡时红线）：远程脚本以 resume_from_checkpoint 调用

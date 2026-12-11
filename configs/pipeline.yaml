@@ -39,6 +39,7 @@ train_sft:
   logging_steps: 20
   seed: 42
   # 真实跑在 A100 上以 bf16 全参；本地冒烟自动降级 fp32
+  gradient_checkpointing: false   # <80G 卡显存贴脸时置 true：激活显存约减半，训练慢 2-3 成（D17）
 
 train_grpo:
   enabled: true
@@ -49,6 +50,7 @@ train_grpo:
   lr: 0.000001
   steps: 200
   per_device_batch: 16
+  gradient_checkpointing: false   # 显存贴脸卡（<80G）置 true + per_device_batch 降 8；机型档见 configs/pipeline_*_*.yaml（D17）
 
 eval:
   k_list: [5, 10, 20, 50]

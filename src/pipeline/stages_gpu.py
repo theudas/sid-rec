@@ -395,6 +395,7 @@ def stage_grpo(ctx: dict) -> dict:
         max_completion_length=g["max_completion_length"],
         beta=g["beta"], learning_rate=g["lr"], logging_steps=5, save_strategy="epoch",
         report_to=[], bf16=torch.cuda.is_available(),
+        gradient_checkpointing=g.get("gradient_checkpointing", False),  # 48G 卡防 OOM 开关（默认关，D15）
         temperature=1.0, top_p=1.0, num_train_epochs=1,
         max_steps=g["steps"],
     )
