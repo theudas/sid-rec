@@ -74,7 +74,11 @@ def _download_file(url: str, dest: Path, expected_md5: str | None = None,
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.name + ".part")
     print(f"[download] {url}")
-    with urllib.request.urlopen(url, timeout=timeout) as r, open(tmp, "wb") as f:
+    # UA 必带：西湖门户反爬拦截 Python-urllib 默认 UA（实测 403，浏览器 UA 放行，2026-12-11）
+    req = urllib.request.Request(
+        url, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0"}
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as r, open(tmp, "wb") as f:
         total = int(r.headers.get("Content-Length") or 0)
         done, next_report = 0, 0
         while True:
