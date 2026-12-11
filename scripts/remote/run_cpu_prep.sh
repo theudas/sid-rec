@@ -69,7 +69,7 @@ if [ "$SKIP_BASELINES" = "0" ]; then
     uv pip install --python .venv-recbole/bin/python "recbole==1.2.1" "numpy<2" "torch>=2.0,<2.3" "pandas<2.1" "pyarrow<15"
   fi
   echo "[baselines] 运行 SASRec / BERT4Rec（CPU，数据量大时较久）..."
-  uv run python -m src.pipeline.stages_cpu --only recbole_baselines
+  PYTHONUNBUFFERED=1 uv run python -m src.pipeline.stages_cpu --only recbole_baselines
 fi
 
 # ---- 汇总 ----
