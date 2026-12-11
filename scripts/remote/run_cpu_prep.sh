@@ -55,10 +55,14 @@ PYTHONUNBUFFERED=1 uv run python -m src.pipeline.stages_cpu \
 
 # ---- 5. RecBole 基线（独立 venv，D09）----
 if [ "$SKIP_BASELINES" = "0" ]; then
-  if [ ! -x .venv-recbole/bin/python ]; then
-    echo "[baselines] 创建 RecBole 独立 venv ..."
-    uv venv .venv-recbole
-    uv pip install --python .venv-recbole/bin/python "recbole==1.2.1"
+  # RecBole 1.2.1 依赖 ray<=2.6.3，其轮子最高支持 cp311（2026-12-11 租用机实测）→ venv 钉 3.11
+  # 判定按「recbole 可导入」而非「venv 存在」：半途而废的 venv（如 3.12 空壳）自动重建
+  if [ ! -x .venv-recbole/bin/python ] || ! .venv-recbole/bin/python -c "import recbole" >/dev/null 2>&1; then
+    echo "[baselines] 创建 RecBole 独立 venv（Python 3.11）..."
+    rm -rf .venv-recbole
+    uv venv --python 3.11 .venv-recbole
+    # numpy<2 / torch<2.3：recbole 1.2.1 早于 numpy 2 与 torch 2.3 的破坏性变更，钉住已知良好组合
+    uv pip install --python .venv-recbole/bin/python "recbole==1.2.1" "numpy<2" "torch>=2.0,<2.3"
   fi
   echo "[baselines] 运行 SASRec / BERT4Rec（CPU，数据量大时较久）..."
   uv run python -m src.pipeline.stages_cpu --only recbole_baselines
