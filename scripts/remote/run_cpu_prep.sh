@@ -61,8 +61,10 @@ if [ "$SKIP_BASELINES" = "0" ]; then
     echo "[baselines] 创建 RecBole 独立 venv（Python 3.11）..."
     rm -rf .venv-recbole
     uv venv --python 3.11 .venv-recbole
-    # numpy<2 / torch<2.3：recbole 1.2.1 早于 numpy 2 与 torch 2.3 的破坏性变更，钉住已知良好组合
-    uv pip install --python .venv-recbole/bin/python "recbole==1.2.1" "numpy<2" "torch>=2.0,<2.3"
+    # 版本钉死组合（2026-12-11 沙盒实测）：py3.11（ray<=2.6.3 无 cp312 轮子）+
+    # numpy<2 / torch<2.3 / pandas<2.1（recbole 1.2.1 早于三者的破坏性变更；pandas3 的 CoW
+    # 会静默废掉 recbole 的 chained inplace 赋值）+ pyarrow<15（新版要求 numpy≥2）
+    uv pip install --python .venv-recbole/bin/python "recbole==1.2.1" "numpy<2" "torch>=2.0,<2.3" "pandas<2.1" "pyarrow<15"
   fi
   echo "[baselines] 运行 SASRec / BERT4Rec（CPU，数据量大时较久）..."
   uv run python -m src.pipeline.stages_cpu --only recbole_baselines

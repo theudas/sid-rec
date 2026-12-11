@@ -2,7 +2,8 @@
 """RecBole 基线运行器（在 .venv-recbole 独立环境执行，不依赖主环境）。
 
 同切分红线（蓝图 §12 / PLAN.md）：atomic 文件 + eval_args.split=LS(valid_and_test) +
-group_by=user + order=time 等价于我们的时间 leave-one-out（test=最后一条，valid=倒数第二）。
+group_by=user + order=TO（序列模型限定；.inter 已按 (user,ts) 排序写入，文件序=时间序，
+等价性由运行时 test 行数对账兜底）。
 运行器会做 test 交互数对账：与我们的 inter_test.parquet 行数不一致直接 fail。
 
 输出（--out 指定的 JSON）：{model, test_inter_check, metrics:{Recall@k, NDCG@k}, ...}
@@ -29,7 +30,7 @@ def main() -> None:
     import torch
     from recbole.config import Config
     from recbole.data import create_dataset, data_preparation
-    from recbole.utils import init_logger, get_trainer
+    from recbole.utils import init_logger, get_trainer, get_model
 
     dataset_dir = Path(args.data)  # {data_path}，其下为 sidrec/sidrec.inter（RecBole 约定）
     our_test = None
@@ -51,13 +52,14 @@ def main() -> None:
             "eval_args": {
                 "split": {"LS": "valid_and_test"},
                 "group_by": "user",
-                "order": "time",
+                "order": "TO",  # recbole 1.2.1 序列模型强制要求（'time' 直接 raise）；等价性靠对账
                 "mode": {"type": "full"},   # all-rank 红线：全量排序，不采样负例
             },
             "metrics": ["Recall", "NDCG", "MRR"],
             "topk": topk,
             "valid_metric": f"Recall@{topk[1] if len(topk) > 1 else topk[0]}",
             "epochs": args.epochs,
+            "train_batch_size": 512,  # CE 全量 logits [B×L×n_items]：B=2048 在 9 万 item 词表下峰值 ~37G（内存炸）；512 降到 ~9-19G
             "train_neg_sample_args": None,   # sequential 模型默认负采样关闭（全 softmax 交叉熵）
             "device": "cuda" if torch.cuda.is_available() else "cpu",
             "seed": 42,
@@ -70,16 +72,22 @@ def main() -> None:
     dataset = create_dataset(config)
     train_data, valid_data, test_data = data_preparation(config, dataset)
 
-    # 同切分对账：RecBole test 集用户数必须等于我们的 test 行数
-    n_rb_test = len(test_data.inter_feat.interaction)
+    # 同切分对账：RecBole test 集交互数必须等于我们的 test 行数
+    # （recbole 1.2.1 实测：FullSortEvalDataLoader 无 inter_feat 属性，test 切片在 .dataset 上）
+    n_rb_test = len(test_data.dataset)
     result = {"model": args.model, "recbole_test_inter": int(n_rb_test), "our_test_inter": our_test}
     if our_test is not None and n_rb_test != our_test:
         result["status"] = "SPLIT_MISMATCH"
         Path(args.out).write_text(json.dumps(result, indent=2))
         raise SystemExit(f"切分不一致：RecBole test={n_rb_test} vs ours={our_test}")
 
-    trainer = get_trainer(config["MODEL_TYPE"], config["model"])(config, train_data.dataset)
-    best_valid, best_test = trainer.fit(train_data, valid_data, test_data, show_progress=False)
+    # recbole 1.2.1 标准流程：先实例化模型（依赖 dataset 取 n_users/n_items），再建 trainer
+    model = get_model(config["model"])(config, train_data.dataset).to(config["device"])
+    trainer = get_trainer(config["MODEL_TYPE"], config["model"])(config, model)
+    # 1.2.1 的 fit 只吃 (train, valid) 且返回二元组；test 指标用 evaluate(load_best_model) 取
+    #（fit 会把最佳 checkpoint 存到 saved/，evaluate 默认加载它）
+    _, best_valid = trainer.fit(train_data, valid_data, show_progress=False)
+    best_test = trainer.evaluate(test_data, show_progress=False)
     # best_test: dict like {'Recall@10': 0.05, 'NDCG@10': ...}
     metrics = {k: round(float(v), 6) for k, v in best_test.items() if isinstance(v, (int, float))}
     result.update({
@@ -87,7 +95,7 @@ def main() -> None:
         "metrics": metrics,
         "best_valid": {k: round(float(v), 6) for k, v in best_valid.items() if isinstance(v, (int, float))},
         "wall_sec": round(time.time() - init_time, 1),
-        "device": config["device"],
+        "device": str(config["device"]),
     })
     Path(args.out).write_text(json.dumps(result, indent=2))
     print(json.dumps(result, indent=2))
