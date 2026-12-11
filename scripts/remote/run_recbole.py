@@ -61,7 +61,7 @@ def main() -> None:
             "topk": topk,
             "valid_metric": f"Recall@{topk[1] if len(topk) > 1 else topk[0]}",
             "epochs": args.epochs,
-            "train_batch_size": 512,  # CE 全量 logits [B×L×n_items]：B=2048 在 9 万 item 词表下峰值 ~37G（内存炸）；512 降到 ~9-19G
+            "train_batch_size": 256,  # CE 全量 logits [B×L×n_items] 内存峰值：B=512 在 9万item×L50 下约 7.5G/张，正反传合计 20-30G（38G 机器实测 OOM）；256 降至 ~10-15G
             "train_neg_sample_args": None,   # sequential 模型默认负采样关闭（全 softmax 交叉熵）
             "device": "cuda" if torch.cuda.is_available() else "cpu",
             "seed": 42,

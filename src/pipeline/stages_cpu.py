@@ -108,10 +108,14 @@ def stage_recbole_baselines(ctx: dict) -> dict:
         )
         if r.returncode != 0:
             stderr_tail = (r.stderr or "")[-1500:]
+            stdout_tail = (r.stdout or "")[-1500:]
             (Path(ctx["results_dir"]) / f"baseline_{model.lower()}.stderr.txt").write_text(r.stderr[-20000:])
+            (Path(ctx["results_dir"]) / f"baseline_{model.lower()}.stdout.txt").write_text(r.stdout[-50000:])
+            # 无 stderr 输出 + 非零退出码 ≈ SIGKILL（OOM）：stdout 里能看到死前进度
             raise RuntimeError(
-                f"{model} 基线失败（退出码 {r.returncode}）；子进程 stderr 末尾：\n{stderr_tail}\n"
-                f"（完整输出：results/baseline_{model.lower()}.stderr.txt）"
+                f"{model} 基线失败（退出码 {r.returncode}）；子进程 stdout 末尾：\n{stdout_tail}\n"
+                f"stderr 末尾：\n{stderr_tail}\n"
+                f"（完整输出：results/baseline_{model.lower()}.std{{out,err}}.txt；退出码 -9/137 = OOM 击杀）"
             )
         metrics = json.loads((Path(ctx["results_dir"]) / f"baseline_{model.lower()}.json").read_text())
         out[model] = metrics
