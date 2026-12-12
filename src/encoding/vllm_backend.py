@@ -2,7 +2,7 @@
 
 主线编码：Qwen3-Embedding-0.6B（1024 维，MRL 32-1024，32K 上下文，多语言）。
 注意：Qwen3-Embedding 是 instruct-aware 模型，编码时必须带指令前缀（模型卡要求），
-last-token pooling 由 vLLM 的 embed 任务内部处理。
+last-token pooling 由 vLLM 内部处理（embedding 模型按架构自动识别，无需 task 参数）。
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ class VLLMEncoder:
         self.mrl_dim = mrl_dim
         self.llm = LLM(
             model=model_name,
-            task="embed",
+            # 不传 task：vLLM 0.10+ 已移除该参数（锁定 0.20.2 源码确认），runner=auto 按架构自动识别 embedding 模型
             gpu_memory_utilization=gpu_memory_utilization,
             max_model_len=max_len,
             trust_remote_code=True,
