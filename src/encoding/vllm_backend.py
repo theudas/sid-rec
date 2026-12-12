@@ -34,6 +34,9 @@ class VLLMEncoder:
         self.llm = LLM(
             model=model_name,
             # 不传 task：vLLM 0.10+ 已移除该参数（锁定 0.20.2 源码确认），runner=auto 按架构自动识别 embedding 模型
+            # enforce_eager：关 CUDA graph / torch.compile。实测 255/256 单请求拖死（GPU ~30% 空转、
+            # 显存钉死 40G），图形捕获路径是已知挂起类风险源；embedding 纯 prefill，关掉只慢几十秒
+            enforce_eager=True,
             gpu_memory_utilization=gpu_memory_utilization,
             max_model_len=max_len,
             trust_remote_code=True,
@@ -50,8 +53,13 @@ class VLLMEncoder:
             for t in texts
         ]
         outs = []
-        for i in range(0, len(prompts), self.batch_size):
-            res = self.llm.embed(prompts[i : i + self.batch_size], use_tqdm=True)
+        n_chunks = (len(prompts) + self.batch_size - 1) // self.batch_size
+        for ci, i in enumerate(range(0, len(prompts), self.batch_size), 1):
+            batch = prompts[i : i + self.batch_size]
+            # chunk 级定位日志（替代 tqdm）：挂死时看最后一行即知卡哪批、哪段 item，排查不靠猜
+            print(f"[encode] chunk {ci}/{n_chunks} items[{i}:{i + len(batch)}] "
+                  f"max_tok={max(len(p['prompt_token_ids']) for p in batch)}", flush=True)
+            res = self.llm.embed(batch, use_tqdm=False)
             outs.extend(np.asarray(r.outputs.embedding) for r in res)
         arr = np.stack(outs).astype(np.float32)
         if self.mrl_dim is not None and self.mrl_dim < arr.shape[1]:
