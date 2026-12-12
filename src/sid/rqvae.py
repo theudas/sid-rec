@@ -169,8 +169,19 @@ class RQVAE(nn.Module):
     # ---------- 推理 ----------
 
     @torch.no_grad()
-    def encode_codes(self, x: torch.Tensor) -> torch.Tensor:
-        """x [N, D] → codes [N, L]。P1/P2 协议共用的量化入口。"""
+    def encode_codes(self, x: torch.Tensor, batch_size: int = 1024) -> torch.Tensor:
+        """x [N, D] → codes [N, L]。P1/P2 协议共用的量化入口。
+
+        必须分批：quantize 里 `residual - cb` 的广播临时张量是 [B, K, D]，全量 9 万 item
+        一次算是 90k×256×1024×4B ≈ 88G（L40 实测 OOM）——训练路径本就按 batch 走，
+        只有这个推理入口漏了分批。
+        """
         self.eval()
-        codes, _ = self.quantize(self.encoder(x.to(self.codebooks[0].weight.device)))
-        return codes
+        device = self.codebooks[0].weight.device
+        outs = []
+        for i in range(0, x.shape[0], batch_size):
+            codes, _ = self.quantize(self.encoder(x[i : i + batch_size].to(device)))
+            outs.append(codes)
+        if not outs:  # 空输入：返回 [0, L]
+            return torch.empty(0, self.num_levels, dtype=torch.long, device=device)
+        return torch.cat(outs)
