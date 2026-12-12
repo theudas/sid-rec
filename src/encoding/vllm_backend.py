@@ -39,10 +39,18 @@ class VLLMEncoder:
         )
 
     def encode(self, texts: list[str]) -> np.ndarray:
+        # 先分词 + 截断到 max_len，以 prompt_token_ids 传入：vLLM 对超长输入直接报错不静默截断
+        # （L40 实测：instruct 前缀 + 超长 item 文本 513 > 512 打断整个 encode 阶段）。
+        # 截断 = 丢弃超长描述尾部，对 title/描述的 embedding 语义无损。
+        tok = self.llm.get_tokenizer()
+        prompts = [
+            {"prompt_token_ids": tok(self.instruct + t, add_special_tokens=False,
+                                     truncation=True, max_length=self.max_len)["input_ids"]}
+            for t in texts
+        ]
         outs = []
-        for i in range(0, len(texts), self.batch_size):
-            batch = [self.instruct + t for t in texts[i : i + self.batch_size]]
-            res = self.llm.embed(batch, use_tqdm=True)
+        for i in range(0, len(prompts), self.batch_size):
+            res = self.llm.embed(prompts[i : i + self.batch_size], use_tqdm=True)
             outs.extend(np.asarray(r.outputs.embedding) for r in res)
         arr = np.stack(outs).astype(np.float32)
         if self.mrl_dim is not None and self.mrl_dim < arr.shape[1]:
