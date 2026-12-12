@@ -30,6 +30,7 @@ class VLLMEncoder:
         self.instruct = instruct
         self.batch_size = batch_size
         self.mrl_dim = mrl_dim
+        self.max_len = max_len  # encode() 的截断预算（与 max_model_len 同值，vLLM 不静默截断超长输入）
         self.llm = LLM(
             model=model_name,
             # 不传 task：vLLM 0.10+ 已移除该参数（锁定 0.20.2 源码确认），runner=auto 按架构自动识别 embedding 模型
