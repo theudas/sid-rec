@@ -64,12 +64,13 @@ def test_encode_truncation_and_batching(tmp_path):
     assert llm.kwargs["max_model_len"] == 512
     assert enc.max_len == 512
 
-    long_text = "video " * 3000  # ~3000 token，远超 512
+    long_text = "video " * 3000  # ~3000 token，远超截断预算
     arr = enc.encode(["short title", "another one", long_text, ""])
 
     assert arr.shape == (4, STUB_DIM)
-    assert all(n <= 512 for n in llm.seen), llm.seen
-    assert llm.seen[2] == 512, f"超长文本应精确截到 512，实际 {llm.seen[2]}"
+    assert all(n <= enc._trunc_len for n in llm.seen), llm.seen
+    # prompt 长度必须严格小于引擎上限 512（==上限会触发 vLLM 调度死循环，chunk 196 实证）
+    assert llm.seen[2] == enc._trunc_len < enc.max_len, f"超长文本应精确截到 {enc._trunc_len}，实际 {llm.seen[2]}"
     instruct_n = len(AutoTokenizer.from_pretrained("sshleifer/tiny-gpt2")(
         DEFAULT_INSTRUCT, add_special_tokens=False)["input_ids"])
     assert llm.seen[3] == instruct_n, "空文本 = 纯 instruct 前缀"

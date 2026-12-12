@@ -30,7 +30,10 @@ class VLLMEncoder:
         self.instruct = instruct
         self.batch_size = batch_size
         self.mrl_dim = mrl_dim
-        self.max_len = max_len  # encode() 的截断预算（与 max_model_len 同值，vLLM 不静默截断超长输入）
+        self.max_len = max_len  # 引擎上限（LLM max_model_len）
+        # 截断预算必须 < 引擎上限：实测 prompt 长度 == max_model_len 的批次会拖死 vLLM 0.20.2
+        # （调度器预填预算=0 死循环：255/256 永不完成、GPU ~30% 空转、显存钉死。chunk 196 max_tok=512 复现）
+        self._trunc_len = max(1, max_len - 32)
         self.llm = LLM(
             model=model_name,
             # 不传 task：vLLM 0.10+ 已移除该参数（锁定 0.20.2 源码确认），runner=auto 按架构自动识别 embedding 模型
@@ -49,7 +52,7 @@ class VLLMEncoder:
         tok = self.llm.get_tokenizer()
         prompts = [
             {"prompt_token_ids": tok(self.instruct + t, add_special_tokens=False,
-                                     truncation=True, max_length=self.max_len)["input_ids"]}
+                                     truncation=True, max_length=self._trunc_len)["input_ids"]}
             for t in texts
         ]
         outs = []
