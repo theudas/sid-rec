@@ -62,10 +62,14 @@ if ! .venv/bin/python -c "import vllm" >/dev/null 2>&1; then
   uv sync --group dev --group remote
 fi
 export HF_ENDPOINT="${HF_ENDPOINT:-https://hf-mirror.com}"
-# 镜像不可达但模型已本地缓存（preflight 已校验）：置离线开关，避免 transformers/hub 逐个文件请求超时
-if ! curl -sf --max-time 10 https://hf-mirror.com/api/models/Qwen/Qwen2.5-1.5B >/dev/null 2>&1; then
-  export HF_HUB_OFFLINE=1
-  echo "[env] hf-mirror 不可达 → HF_HUB_OFFLINE=1（使用本地缓存模型）"
+# 所有模型已在 CPU 阶段 prefetch 到本地缓存 → GPU 阶段默认离线运行（preflight 已校验缓存）。
+# 不按 curl 探测结果切换：hf-mirror 站点可达时 API 仍可能 429 限流（transformers 4.57 的
+# tokenizer _patch_mistral_regex 会对模型名调 model_info → 实测 429 卡在 sft_main 入口）。
+# 需要联网补拉模型时显式 HF_HUB_OFFLINE=0。
+export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"
+export TRANSFORMERS_OFFLINE="${TRANSFORMERS_OFFLINE:-$HF_HUB_OFFLINE}"
+if [ "$HF_HUB_OFFLINE" = "1" ]; then
+  echo "[env] HF_HUB_OFFLINE=1（使用本地缓存模型，不访问 hf-mirror API）"
 fi
 
 # ---- 3. 运行全部 GPU 阶段 ----
