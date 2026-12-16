@@ -25,10 +25,31 @@ else
 fi
 
 echo "== 3. 网络（HF 镜像 / GitHub）=="
+hf_models_cached() {
+  [ -x .venv/bin/python ] || return 1
+  .venv/bin/python - <<'PY'
+import sys
+try:
+    from huggingface_hub import snapshot_download
+except Exception:
+    sys.exit(1)
+need = ["Qwen/Qwen3-Embedding-0.6B", "sentence-transformers/sentence-t5-base",
+        "Qwen/Qwen2.5-1.5B", "Qwen/Qwen2.5-0.5B", "edobotta/rqvae-amazon-beauty"]
+for m in need:
+    try:
+        snapshot_download(repo_id=m, local_files_only=True)
+    except Exception:
+        sys.exit(1)
+sys.exit(0)
+PY
+}
 if curl -sf --max-time 10 https://hf-mirror.com/api/models/Qwen/Qwen2.5-1.5B >/dev/null 2>&1; then
   ok "hf-mirror 可达"
+elif hf_models_cached; then
+  # 模型已在 CPU 阶段 prefetch 到本地缓存：GPU 阶段不需要联网（run_gpu_all.sh 会置 HF_HUB_OFFLINE=1）
+  ok "hf-mirror 不可达，但 5 个模型均已本地缓存 → 离线可跑"
 else
-  bad "hf-mirror 不可达（检查网络或换镜像）"
+  bad "hf-mirror 不可达且模型未完整缓存（检查网络或换镜像）"
 fi
 
 echo "== 4. 代码版本 =="

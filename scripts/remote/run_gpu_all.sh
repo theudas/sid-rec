@@ -62,6 +62,11 @@ if ! .venv/bin/python -c "import vllm" >/dev/null 2>&1; then
   uv sync --group dev --group remote
 fi
 export HF_ENDPOINT="${HF_ENDPOINT:-https://hf-mirror.com}"
+# 镜像不可达但模型已本地缓存（preflight 已校验）：置离线开关，避免 transformers/hub 逐个文件请求超时
+if ! curl -sf --max-time 10 https://hf-mirror.com/api/models/Qwen/Qwen2.5-1.5B >/dev/null 2>&1; then
+  export HF_HUB_OFFLINE=1
+  echo "[env] hf-mirror 不可达 → HF_HUB_OFFLINE=1（使用本地缓存模型）"
+fi
 
 # ---- 3. 运行全部 GPU 阶段 ----
 ARGS="--config $CONFIG"
