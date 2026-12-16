@@ -103,39 +103,53 @@ def _run_sft_variant(ctx: dict, tag: str, backbone: str, sid_table: SIDTable, sp
     num_levels = sid_table.metadata["num_levels"]
     codebook_size = sid_table.metadata["codebook_sizes"][0]
 
-    tokenizer = AutoTokenizer.from_pretrained(backbone, trust_remote_code=True)
-    n_new = adapt_tokenizer(tokenizer, num_levels, codebook_size, cfg["sid"].get("max_dedup", 32))
-    model = AutoModelForCausalLM.from_pretrained(
-        backbone, torch_dtype=torch.bfloat16 if torch.cuda.is_available() else torch.float32,
-        trust_remote_code=True, attn_implementation="sdpa",
-    )
-    model.resize_token_embeddings(len(tokenizer))
-
-    examples = build_sft_examples(split, sid_table, num_levels,
-                                  max_history=cfg["data"]["max_history"])
-    # 预算档：训练样本上限（时间序列全量位置中确定性采样）
-    max_ex = tcfg.get("max_examples")
-    if max_ex and len(examples) > max_ex:
-        import random as _random
-
-        n_full = len(examples)
-        examples = _random.Random(tcfg["seed"]).sample(examples, int(max_ex))
-        print(f"[{tag}] 训练样本采样：{max_ex}/{n_full}")
     out_dir = Path(ctx["runs_dir"]) / tag
     tcfg.update({"output_dir": str(out_dir)})
-    # 断点续跑（省卡时红线）：上次中断留下的 checkpoint-* 自动续，最坏损失 save_steps 步。
-    # trainer_log.json 由 train_sft 在训练完整结束后写入 = 上次已跑完，此时不续（保持 --force 重跑语义）。
-    # 改 SID 表/骨干/数据后旧 ckpt 不兼容：重跑前删 runs/<tag>/checkpoint-*。
-    if not (out_dir / "trainer_log.json").exists():
+    log_path = out_dir / "trainer_log.json"
+    if log_path.exists() and (out_dir / "config.json").exists():
+        # 训练已完成（train_sft 收尾时 save_model + 写 trainer_log.json），上次可能中断在评测阶段：
+        # 直接从 out_dir 加载已保存的模型/tokenizer 跳过训练，只重跑评测（不浪费整轮 SFT）。
+        print(f"[{tag}] 训练已完成（trainer_log.json 存在）→ 跳过训练，仅重跑评测")
+        tokenizer = AutoTokenizer.from_pretrained(out_dir, trust_remote_code=True)
+        model = AutoModelForCausalLM.from_pretrained(
+            out_dir, torch_dtype=torch.bfloat16 if torch.cuda.is_available() else torch.float32,
+            trust_remote_code=True, attn_implementation="sdpa",
+        )
+        _hist = json.loads(log_path.read_text())
+        n_new = int(len(tokenizer.get_added_vocab()))
+        sft_wall = float(_hist[-1].get("train_runtime", 0.0)) if _hist else 0.0
+        mem_gb = 0.0
+    else:
+        tokenizer = AutoTokenizer.from_pretrained(backbone, trust_remote_code=True)
+        n_new = adapt_tokenizer(tokenizer, num_levels, codebook_size, cfg["sid"].get("max_dedup", 32))
+        model = AutoModelForCausalLM.from_pretrained(
+            backbone, torch_dtype=torch.bfloat16 if torch.cuda.is_available() else torch.float32,
+            trust_remote_code=True, attn_implementation="sdpa",
+        )
+        model.resize_token_embeddings(len(tokenizer))
+
+        examples = build_sft_examples(split, sid_table, num_levels,
+                                      max_history=cfg["data"]["max_history"])
+        # 预算档：训练样本上限（时间序列全量位置中确定性采样）
+        max_ex = tcfg.get("max_examples")
+        if max_ex and len(examples) > max_ex:
+            import random as _random
+
+            n_full = len(examples)
+            examples = _random.Random(tcfg["seed"]).sample(examples, int(max_ex))
+            print(f"[{tag}] 训练样本采样：{max_ex}/{n_full}")
+        # 断点续跑（省卡时红线）：上次中断留下的 checkpoint-* 自动续，最坏损失 save_steps 步。
+        # trainer_log.json 由 train_sft 在训练完整结束后写入 = 上次已跑完，此时不续（走上面的跳过分支）。
+        # 改 SID 表/骨干/数据后旧 ckpt 不兼容：重跑前删 runs/<tag>/checkpoint-*。
         _ckpts = [p for p in out_dir.glob("checkpoint-*") if p.name.rsplit("-", 1)[-1].isdigit()]
         if _ckpts:
             latest = max(_ckpts, key=lambda p: int(p.name.rsplit("-", 1)[-1]))
             tcfg["resume_from_checkpoint"] = str(latest)
             print(f"[{tag}] 断点续跑：{latest.name}")
-    t0 = time.time()
-    train_sft(model, tokenizer, examples, tcfg)
-    sft_wall = time.time() - t0
-    mem_gb = torch.cuda.max_memory_allocated() / 1e9 if torch.cuda.is_available() else 0.0
+        t0 = time.time()
+        train_sft(model, tokenizer, examples, tcfg)
+        sft_wall = time.time() - t0
+        mem_gb = torch.cuda.max_memory_allocated() / 1e9 if torch.cuda.is_available() else 0.0
 
     # 评测（generate_and_eval 共用路径；max_test_users 为预算档采样）
     model.eval()
