@@ -46,6 +46,10 @@ class DedupAssigner:
         self._seen: dict[tuple[int, ...], int] = {}
         self.collisions = 0  # 需要消歧的 tuple 数（诊断用）
 
+    def has_room(self, codes: tuple[int, ...]) -> bool:
+        """该 tuple 是否还能再注册一个 item（dedup 序号 < max_dedup_tokens）。"""
+        return self._seen.get(codes, -1) + 1 < self.max_dedup_tokens
+
     def register(self, codes: tuple[int, ...]) -> tuple[int, ...]:
         """注册一个 item 的 codeword 元组，返回全局唯一的 full_code。"""
         if codes not in self._seen:
@@ -62,21 +66,69 @@ class DedupAssigner:
         return codes + (nxt,)
 
 
+def _allocate(
+    codes: tuple[int, ...],
+    assigner: DedupAssigner,
+    codebook_size: int,
+    stats: dict,
+    rng,
+) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    """注册一个 codeword 元组；容量满时做确定性兜底重分配，保证 SID 表可构造。
+
+    正常（码本健康）路径不触发，返回原 codes 与 full_code。兜底顺序：
+    1) 保持前 L-1 级前缀，换末级 codeword（按 index 顺序找仍有容量的槽位）；
+    2) 前缀内全部槽位都满（严重坍塌）→ 在 K^L 空间里确定性探测空槽。
+    触发次数记入 stats["overflow_reassigned"] 并写入 SID 表 metadata（诊断可见）。
+    """
+    if assigner.has_room(codes):
+        return codes, assigner.register(codes)
+    L = len(codes)
+    prefix, last = codes[:-1], codes[-1]
+    for delta in range(1, codebook_size):
+        alt = prefix + ((last + delta) % codebook_size,)
+        if assigner.has_room(alt):
+            stats["overflow_reassigned"] += 1
+            return alt, assigner.register(alt)
+    for _ in range(4096):
+        alt = tuple(rng.randrange(codebook_size) for _ in range(L))
+        if assigner.has_room(alt):
+            stats["overflow_reassigned"] += 1
+            return alt, assigner.register(alt)
+    raise ValueError(
+        f"dedup 容量耗尽且兜底重分配失败（codebook_size={codebook_size}, L={L}）：码本严重坍塌，"
+        "请检查 RQ-VAE 码本利用率（src/sid/diagnostics.py）"
+    )
+
+
 def assign_p1(
     item_ids: list[str],
     all_embeddings: torch.Tensor,
     model,
+    max_dedup_tokens: int = 32,
+    seed: int = 0,
 ) -> SIDTable:
     """P1 传导式：全部 item 参与（模型应已在全量 embedding 上训练），全部直接量化后消歧。"""
+    import random
+
     codes_all = model.encode_codes(all_embeddings)  # [N, L]
-    assigner = DedupAssigner()
-    full_codes = [assigner.register(tuple(int(c) for c in row)) for row in codes_all.tolist()]
+    assigner = DedupAssigner(max_dedup_tokens=max_dedup_tokens)
+    stats = {"overflow_reassigned": 0}
+    rng = random.Random(seed)
+    codes: list[tuple[int, ...]] = []
+    full_codes: list[tuple[int, ...]] = []
+    for row in codes_all.tolist():
+        c = tuple(int(x) for x in row)
+        final_c, fc = _allocate(c, assigner, model.codebook_size, stats, rng)
+        codes.append(final_c)
+        full_codes.append(fc)
+    if stats["overflow_reassigned"]:
+        print(f"[sid] 警告：{stats['overflow_reassigned']} 个 item 因 tuple 的 dedup 容量满被兜底重分配")
     return SIDTable(
         item_ids=list(item_ids),
-        codes=[tuple(int(c) for c in row) for row in codes_all.tolist()],
+        codes=codes,
         full_codes=full_codes,
         train_item_mask=np.ones(len(item_ids), dtype=bool),
-        metadata={"protocol": "p1_transductive", "collisions": assigner.collisions},
+        metadata={"protocol": "p1_transductive", "collisions": assigner.collisions, **stats},
     )
 
 
@@ -86,11 +138,17 @@ def assign_p2(
     cold_item_ids: list[str],
     cold_embeddings: torch.Tensor,
     model,
+    max_dedup_tokens: int = 32,
+    seed: int = 0,
 ) -> SIDTable:
     """P2 严格归纳：model 只在 train_embeddings 上训练过；冷启动物品用冻结码本量化后增量消歧。"""
+    import random
+
     codes_train = model.encode_codes(train_embeddings)  # [N_tr, L]
     codes_cold = model.encode_codes(cold_embeddings)  # [N_cold, L]（同一冻结模型，纯推理）
-    assigner = DedupAssigner()
+    assigner = DedupAssigner(max_dedup_tokens=max_dedup_tokens)
+    stats = {"overflow_reassigned": 0}
+    rng = random.Random(seed)
     item_ids: list[str] = []
     codes: list[tuple[int, ...]] = []
     full_codes: list[tuple[int, ...]] = []
@@ -98,21 +156,25 @@ def assign_p2(
     # 先注册训练物品（保证训练序列里的 SID 稳定）
     for iid, row in zip(train_item_ids, codes_train.tolist()):
         c = tuple(int(x) for x in row)
+        final_c, fc = _allocate(c, assigner, model.codebook_size, stats, rng)
         item_ids.append(iid)
-        codes.append(c)
-        full_codes.append(assigner.register(c))
+        codes.append(final_c)
+        full_codes.append(fc)
         mask.append(True)
     # 再注册冷启动物品（线上新物品入库流程）
     for iid, row in zip(cold_item_ids, codes_cold.tolist()):
         c = tuple(int(x) for x in row)
+        final_c, fc = _allocate(c, assigner, model.codebook_size, stats, rng)
         item_ids.append(iid)
-        codes.append(c)
-        full_codes.append(assigner.register(c))
+        codes.append(final_c)
+        full_codes.append(fc)
         mask.append(False)
+    if stats["overflow_reassigned"]:
+        print(f"[sid] 警告：{stats['overflow_reassigned']} 个 item 因 tuple 的 dedup 容量满被兜底重分配")
     return SIDTable(
         item_ids=item_ids,
         codes=codes,
         full_codes=full_codes,
         train_item_mask=np.array(mask, dtype=bool),
-        metadata={"protocol": "p2_inductive", "collisions": assigner.collisions},
+        metadata={"protocol": "p2_inductive", "collisions": assigner.collisions, **stats},
     )

@@ -66,7 +66,9 @@ def _train_sid(ctx: dict, embeddings: np.ndarray, items: pd.DataFrame, split: Sp
                   device="cuda" if torch.cuda.is_available() else "cpu")
     sid_wall = time.time() - t0
     table = assign_p2(items["item"][mask].tolist(), x_train,
-                      items["item"][~mask].tolist(), x_cold, rq)
+                      items["item"][~mask].tolist(), x_cold, rq,
+                      max_dedup_tokens=int(cfg.get("max_dedup", 32)),
+                      seed=int(cfg.get("seed", 42)))
     table.metadata.update({"codebook_sizes": [codebook_size] * num_levels, "num_levels": num_levels,
                            "protocol": protocol, "fit_wall_sec": round(sid_wall, 1)})
     diag = diagnose(table)
@@ -260,14 +262,21 @@ def stage_a1_random_id(ctx: dict) -> dict:
     L, K = 3, 256
     rng = _random.Random(123)
     codes = [tuple(rng.randrange(K) for _ in range(L)) for _ in range(n_items)]
-    from ..sid.assign import DedupAssigner
+    from ..sid.assign import DedupAssigner, _allocate
 
-    assigner = DedupAssigner(max_dedup=ctx["cfg"]["sid"].get("max_dedup", 32))
-    full = [assigner.register(c) for c in codes]
+    assigner = DedupAssigner(max_dedup_tokens=ctx["cfg"]["sid"].get("max_dedup", 32))
+    stats = {"overflow_reassigned": 0}
+    alloc_rng = _random.Random(456)
+    finals, full = [], []
+    for c in codes:
+        fc_c, fc = _allocate(c, assigner, K, stats, alloc_rng)
+        finals.append(fc_c)
+        full.append(fc)
+    codes = finals
     table = SIDTable(
         item_ids=items["item"].tolist(), codes=codes, full_codes=full,
         train_item_mask=np.ones(n_items, dtype=bool),
-        metadata={"num_levels": L, "codebook_sizes": [K] * L, "protocol": "random_id_a1"},
+        metadata={"num_levels": L, "codebook_sizes": [K] * L, "protocol": "random_id_a1", **stats},
     )
     save_sid_table(table, Path(ctx["runs_dir"]) / "sid_random_a1")
     m = _run_sft_variant(ctx, "a1_random_id", ctx["cfg"]["model"]["small_backbone"], table,

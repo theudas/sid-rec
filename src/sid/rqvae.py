@@ -94,10 +94,16 @@ class RQVAE(nn.Module):
         z_q_st = z_e + (z_q - z_e).detach()  # straight-through
         x_rec = self.decoder(z_q_st)
         recon_loss = torch.nn.functional.mse_loss(x_rec, x)
+        # codebook loss：拉近 z_q 与 z_e（对 z_e 停梯度）。straight-through 下
+        # z_q_st 对 z_q 的梯度恒为 0，重构 loss 到不了码本；缺这一项时码本除一级
+        # kmeans 初始化外完全冻结（深层码本随机初始化后几乎不被选中 → 码本坍塌 →
+        # 同一 codeword tuple 堆积超过 dedup 容量，真实数据 sid_main 的报错）。
+        codebook_loss = torch.nn.functional.mse_loss(z_q, z_e.detach())
         # commitment：拉近 z_e 与 z_q（对 z_q 停梯度）
         commit_loss = torch.nn.functional.mse_loss(z_e, z_q.detach())
-        loss = recon_loss + self.commitment * commit_loss
-        return loss, {"recon": recon_loss.item(), "commit": commit_loss.item()}, codes
+        loss = recon_loss + codebook_loss + self.commitment * commit_loss
+        return loss, {"recon": recon_loss.item(), "commit": commit_loss.item(),
+                      "codebook": codebook_loss.item()}, codes
 
     # ---------- 训练 ----------
 
@@ -115,16 +121,24 @@ class RQVAE(nn.Module):
         device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.to(device)
         x = x.to(device)
+        n = x.shape[0]
         torch.manual_seed(self.seed)  # 确定性（D16）：__init__ 与 fit 间可能有其他 RNG 消耗
         if kmeans_init:
-            # 一级码本用输入分布的 kmeans 初始化；深层级残差在训练中自适应
-            self.codebooks[0].weight.data = kmeans(x, self.codebook_size, seed=self.seed).to(device)
+            # 一级码本在 encoder 输出 z_e 上做 kmeans（量化对象是 z_e，不是原始 x：
+            # 用 x 的质心做初始化会与 encoder 输出分布错配，样本普遍落到离原点最近的
+            # 同一个码 → 坍塌）。大样本只取确定性子样本，控制 cdist 的显存/耗时。
+            with torch.no_grad():
+                n_sub = min(n, 50000)
+                g_init = torch.Generator(device=device).manual_seed(self.seed)
+                sub_idx = torch.randperm(n, generator=g_init, device=device)[:n_sub]
+                z_sub = self.encoder(x[sub_idx])
+            self.codebooks[0].weight.data = kmeans(z_sub, self.codebook_size, seed=self.seed).to(device)
         opt = torch.optim.Adam(self.parameters(), lr=lr)
-        n = x.shape[0]
         history = []
         for epoch in range(epochs):
             perm = torch.randperm(n, device=device)
-            epoch_log = {"epoch": epoch, "recon": 0.0, "commit": 0.0, "batches": 0, "reseeded": 0}
+            epoch_log = {"epoch": epoch, "recon": 0.0, "commit": 0.0, "codebook": 0.0,
+                         "batches": 0, "reseeded": 0}
             epoch_usage = torch.zeros(self.num_levels, self.codebook_size, device=device)
             for i in range(0, n, batch_size):
                 xb = x[perm[i : i + batch_size]]
@@ -139,23 +153,35 @@ class RQVAE(nn.Module):
                         ).to(epoch_usage)
                 epoch_log["recon"] += logs["recon"]
                 epoch_log["commit"] += logs["commit"]
+                epoch_log["codebook"] += logs["codebook"]
                 epoch_log["batches"] += 1
-            # epoch 结束：死码重播种（用 encoder 输出空间的随机样本替换从未被选中的码）
+            # epoch 结束：死码重播种。各级码本量化的是「前几级量化后的残差」，
+            # 重播种必须用该级残差（旧实现把 encoder 输出 z_e 塞给所有层级，深层级
+            # 与残差分布错配、永远选不中 → 每 epoch 反复重播种、利用率极低）。
             with torch.no_grad():
                 dead_mask = epoch_usage == 0  # [L, K]
                 dead_count = int(dead_mask.sum())
                 if dead_count > 0 and n > 0:
-                    rand_x = x[torch.randint(0, n, (dead_count,), device=device)]
-                    rand_z = self.encoder(rand_x)
+                    g_dead = torch.Generator(device=device).manual_seed(self.seed + epoch + 1)
+                    rand_idx = torch.randint(0, n, (dead_count,), generator=g_dead, device=device)
+                    z_res = self.encoder(x[rand_idx])  # 当前级的残差（迭代更新）
                     cursor = 0
                     for level in range(self.num_levels):
                         k_dead = int(dead_mask[level].sum())
                         if k_dead > 0:
-                            self.codebooks[level].weight.data[dead_mask[level]] = rand_z[cursor : cursor + k_dead]
+                            self.codebooks[level].weight.data[dead_mask[level]] = (
+                                z_res[cursor : cursor + k_dead].clone()
+                            )
                             cursor += k_dead
+                        if level < self.num_levels - 1:
+                            dists = (
+                                z_res.unsqueeze(1) - self.codebooks[level].weight.unsqueeze(0)
+                            ).pow(2).sum(-1)
+                            z_res = z_res - self.codebooks[level](dists.argmin(dim=1))
                 self.code_usage.copy_(epoch_usage)
             epoch_log["recon"] /= max(epoch_log["batches"], 1)
             epoch_log["commit"] /= max(epoch_log["batches"], 1)
+            epoch_log["codebook"] /= max(epoch_log["batches"], 1)
             history.append(epoch_log)
             if log_every and (epoch + 1) % log_every == 0:
                 util = (epoch_usage > 0).float().mean(dim=1).tolist()
