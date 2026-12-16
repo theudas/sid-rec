@@ -65,7 +65,11 @@ def diagnose(sid_table: SIDTable) -> dict:
 
     # 4) dedup 使用情况
     report["n_items_with_dedup"] = sum(1 for fc, c in zip(sid_table.full_codes, codes) if len(fc) > len(c))
-    report["max_dedup_index_used"] = max((len(fc) - len(c) for fc, c in zip(sid_table.full_codes, codes)), default=0)
+    # dedup 序号 = full_code 多出来的那一位的值（不是长度差：长度差恒为 1）
+    report["max_dedup_index_used"] = max(
+        (max(fc[len(c):]) for fc, c in zip(sid_table.full_codes, codes) if len(fc) > len(c)),
+        default=0,
+    )
     report["overflow_reassigned"] = int(sid_table.metadata.get("overflow_reassigned", 0))
     return report
 
