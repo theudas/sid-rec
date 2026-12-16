@@ -83,6 +83,9 @@ def train_sft(model, tokenizer, examples: list[dict], cfg: dict) -> None:
         # 防 OOM 配置开关（L40-48G 等显存贴脸场景，PLAN.md D15）：true 省激活显存、训练慢约 2-3 成。
         # 默认 false = 与 A100 设计档行为完全一致；远程只改 YAML 不改代码（红线 6）
         gradient_checkpointing=cfg.get("gradient_checkpointing", False),
+        # use_reentrant=False：transformers 4.57 默认 reentrant 版本会告警并在部分
+        # 架构上与输入 requires_grad 钩子耦合；非重入版更稳、显存收益相同。
+        gradient_checkpointing_kwargs={"use_reentrant": False} if cfg.get("gradient_checkpointing", False) else None,
         report_to=[],
         dataloader_num_workers=0,
         # 断点续跑（省卡时红线）：pipeline 检测 runs/<tag>/checkpoint-* 自动续（_run_sft_variant）

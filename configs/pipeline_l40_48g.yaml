@@ -1,9 +1,9 @@
 # 机型适配档：L40-48G（Ada sm_89，零代码适配）——派生自 pipeline_fast.yaml，仅 train 段按显存调整。
-# 依据（PLAN.md D17 / 蓝图 §3 显存估算）：
-#   - SFT 1.5B batch 64 估 25-35G，48G 可容 → 保持基线不动
+# 依据（PLAN.md D17 / D19，实测 44.4G 卡）：
+#   - SFT 1.5B batch 64 实测首步 OOM（已用 37G、backward 还需 4G）→ batch 32×grad_accum 2（有效 batch 不变）+ gradient_checkpointing
 #   - GRPO 蓝图估算 30-50G，为 48G 卡唯一贴脸点 → 预防性开 gradient_checkpointing
 # 耗时：快速档约 8-13 GPU 小时（L40 bf16 181 TFLOPS / 带宽 864GB/s，吞吐约 A100 一半）。
-# OOM 兜底（纯 YAML，不改代码）：SFT 置 gradient_checkpointing: true 或 batch 32 + grad_accum 2；
+# OOM 兜底（纯 YAML，不改代码）：SFT 若仍 OOM 降 batch 16×grad_accum 4；
 #   GRPO 降 per_device_batch 8 + num_generations 8（保持整除）。
 # 用法：bash scripts/remote/run_l40_48g.sh
 # 同步提醒：fast 档改动需同步本文件与 pipeline_a100_40g.yaml。
@@ -41,14 +41,14 @@ model:
 train_sft:
   epochs: 1              # 完整档 3
   max_examples: 400000   # 完整档无上限
-  batch_size: 64         # 同 fast 基线（1.5B 全参估 25-35G，48G 有余量）
-  grad_accum: 1
+  batch_size: 32         # L40 实测 44.4G 卡在 batch 64 首步 OOM（backward 需再分配 4G）→ 降 batch 保有效 batch 64
+  grad_accum: 2
   lr: 0.0001
   warmup_ratio: 0.03
   logging_steps: 20
   save_steps: 1000       # 按步存 ckpt：约 30 分钟一份；中断重跑自动从最近 ckpt 续（与 fast 档同步）
   seed: 42
-  gradient_checkpointing: false   # OOM 时置 true：激活显存约减半，训练慢 2-3 成
+  gradient_checkpointing: true    # 实测 batch 64 首步 OOM：激活显存约减半（配合 batch32×accum2，训练慢 2-3 成）
 
 train_grpo:
   enabled: true
