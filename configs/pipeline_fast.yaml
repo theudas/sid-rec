@@ -28,7 +28,7 @@ sid:
   batch_size: 1024
   lr: 0.001
   commitment: 0.25
-  max_dedup: 32
+  max_dedup: 1024   # 实测 90,886 item：最大 tuple 桶 592（L=3,K=256 残差码偏斜），32 不够 → 1024 留余量
   protocol: p2
 
 model:

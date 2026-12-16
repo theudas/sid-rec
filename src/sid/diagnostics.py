@@ -66,6 +66,7 @@ def diagnose(sid_table: SIDTable) -> dict:
     # 4) dedup 使用情况
     report["n_items_with_dedup"] = sum(1 for fc, c in zip(sid_table.full_codes, codes) if len(fc) > len(c))
     report["max_dedup_index_used"] = max((len(fc) - len(c) for fc, c in zip(sid_table.full_codes, codes)), default=0)
+    report["overflow_reassigned"] = int(sid_table.metadata.get("overflow_reassigned", 0))
     return report
 
 
@@ -88,6 +89,7 @@ def format_report(report: dict) -> str:
         "## 冲突（消歧前）",
         f"- full-code 冲突率：{report['collision_rate']:.2%}（{report['n_colliding_items']}/{report['n_items']} 个 item）",
         f"- 唯一 tuple 数：{report['n_unique_tuples']}；需要 dedup 的 item：{report['n_items_with_dedup']}",
+        f"- 最大 dedup 序号：{report.get('max_dedup_index_used', 0)}；兜底重分配 item：{report.get('overflow_reassigned', 0)}",
         "",
         "## 前缀扇出",
     ]
